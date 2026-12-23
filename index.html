@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#12292a" />
+    <meta name="description" content="Turn a 3D human body, open an organ and cut into it, then go deeper: tissue drawings, whole cells, and molecules drawn atom by atom." />
+    <title>Human Atlas</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312292a'/%3E%3Ccircle cx='16' cy='9' r='4' fill='%23f0b03c'/%3E%3Cpath d='M9 28c0-8 2-13 7-13s7 5 7 13' fill='none' stroke='%23edf1ea' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="world" tabindex="0" aria-label="3D model. Drag to turn it, scroll to zoom, click a part to name it. Use the search box to find a part, an organ, a tissue, a cell or a molecule by name."></canvas>
+      <div id="plate" tabindex="0" role="application" aria-label="Tissue drawing. Drag to move it, scroll to zoom, click a cell to name its type." hidden></div>
+
+      <svg id="leader" aria-hidden="true"><line id="leader-line" /><circle id="leader-dot" r="4.5" /></svg>
+
+      <header id="top">
+        <h1 id="brand">Human Atlas</h1>
+        <div id="body-switch" class="seg" role="group" aria-label="Which body to show" hidden>
+          <button type="button" data-body="male" aria-pressed="true">Male</button>
+          <button type="button" data-body="female" aria-pressed="false">Female</button>
+        </div>
+        <div id="search" role="search">
+          <label class="sr" for="q">Find a part, organ, tissue, cell or molecule by name</label>
+          <input id="q" type="search" placeholder="Find a part, such as femur or aorta" autocomplete="off" spellcheck="false"
+            role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" />
+          <kbd id="q-key" aria-hidden="true">/</kbd>
+          <ul id="results" role="listbox" hidden></ul>
+        </div>
+        <button id="systems-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="legend">Systems</button>
+        <button id="about-open" class="quiet" type="button">About the data</button>
+      </header>
+
+      <nav id="legend" aria-label="Body systems, journeys and closer views">
+        <div id="body-panel">
+          <div id="journeys-block" hidden>
+            <div class="panel-head"><h2>Follow a journey</h2></div>
+            <ul id="journeys"></ul>
+          </div>
+          <div class="panel-head">
+            <h2>Body systems</h2>
+            <button id="show-all" class="link" type="button">Show all</button>
+          </div>
+          <ul id="systems"></ul>
+          <div id="organs-block" hidden>
+            <div class="panel-head"><h2>Look closer</h2></div>
+            <ul id="organs"></ul>
+            <div id="deeper"></div>
+          </div>
+          <p id="body-note" class="panel-note" hidden></p>
+        </div>
+
+        <div id="organ-panel" hidden>
+          <button id="organ-back" class="link" type="button">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            Whole body
+          </button>
+          <ol id="ladder" aria-label="Levels, from the whole body down to a molecule"></ol>
+          <h2 id="organ-title"></h2>
+          <p id="organ-from" hidden></p>
+          <p id="organ-text"></p>
+          <div id="mol-style" hidden>
+            <span id="mol-style-label">Drawn as</span>
+            <div class="seg" role="group" aria-labelledby="mol-style-label">
+              <button type="button" data-style="atoms" aria-pressed="true">Every atom</button>
+              <button type="button" data-style="backbone" aria-pressed="false">Backbone</button>
+            </div>
+          </div>
+          <div id="cut">
+            <label for="cut-amount">Cut away</label>
+            <div id="cut-axis" class="seg" role="group" aria-label="Cut from">
+              <button type="button" data-axis="front" aria-pressed="true">Front</button>
+              <button type="button" data-axis="side" aria-pressed="false">Side</button>
+              <button type="button" data-axis="top" aria-pressed="false">Top</button>
+            </div>
+            <input id="cut-amount" type="range" min="0" max="100" value="0" />
+          </div>
+          <div id="groups-head" class="panel-head" hidden><h2></h2></div>
+          <ul id="groups"></ul>
+          <div id="links"></div>
+          <p id="organ-source" class="panel-note" hidden></p>
+        </div>
+
+        <div id="journey-panel" hidden>
+          <div class="j-top">
+            <button id="journey-back" class="link" type="button">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              Leave journey
+            </button>
+            <div id="journey-level" class="seg" role="group" aria-label="How much to explain">
+              <button type="button" data-level="simple" aria-pressed="true">Simple</button>
+              <button type="button" data-level="detail" aria-pressed="false">More detail</button>
+            </div>
+          </div>
+          <p id="journey-note" hidden></p>
+          <p id="journey-name"></p>
+          <div class="j-progress">
+            <ol id="journey-dots" aria-label="Steps of this journey"></ol>
+            <span id="journey-count"></span>
+          </div>
+          <h2 id="journey-title"></h2>
+          <p id="journey-real" hidden></p>
+          <p id="journey-text" aria-live="polite"></p>
+          <div id="journey-tools">
+            <button id="journey-speak" type="button" aria-pressed="false">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M2.5 6v4h2.6L8.5 13V3L5.1 6z" fill="currentColor" /><path d="M10.8 5.6a3.4 3.4 0 010 4.8M12.6 3.8a6 6 0 010 8.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+              <span>Read aloud</span>
+            </button>
+            <button id="journey-again" type="button">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 108.2-3.4M11.6 1.8v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+              <span>Watch again</span>
+            </button>
+          </div>
+          <div id="journey-quiz" hidden></div>
+          <div id="journey-meter" hidden>
+            <h3></h3>
+            <ul></ul>
+          </div>
+          <div id="journey-look" hidden></div>
+          <p id="journey-source" class="panel-note"></p>
+          <div class="j-nav">
+            <button id="journey-prev" type="button">Back</button>
+            <button id="journey-play" type="button" aria-pressed="false">
+              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path class="i-play" d="M4 2.5v11l9-5.5z" fill="currentColor" /><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor" /></svg>
+              <span>Play</span>
+            </button>
+            <button id="journey-next" type="button">Next</button>
+          </div>
+        </div>
+
+        <p id="hidden-note" class="panel-note" hidden><span id="hidden-count"></span> <button id="restore" class="link" type="button">Bring back</button></p>
+        <button id="about-open-narrow" class="link" type="button">About the data</button>
+      </nav>
+
+      <aside id="card" aria-live="polite" hidden>
+        <button id="card-close" class="icon" type="button" aria-label="Close">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+        </button>
+        <p id="card-system"><span class="dot"></span><span id="card-system-name"></span></p>
+        <h2 id="card-name"></h2>
+        <p id="card-blurb"></p>
+        <ol id="card-trail" aria-label="Where it sits in the body"></ol>
+        <div id="card-actions">
+          <button id="act-isolate" type="button" aria-pressed="false">Show only this</button>
+          <button id="act-hide" type="button">Hide this part</button>
+          <button id="act-zoom" type="button">Zoom to it</button>
+          <button id="act-organ" type="button" hidden></button>
+          <button id="act-link" type="button" hidden></button>
+        </div>
+        <p id="card-ref"></p>
+      </aside>
+
+      <p id="tip" role="tooltip" hidden></p>
+
+      <footer id="foot">
+        <p id="status" role="status"></p>
+        <div id="scale" aria-hidden="true"><span id="scale-bar"></span><span id="scale-label"></span></div>
+        <div id="view">
+          <button id="zoom-out" class="icon" type="button" aria-label="Zoom out"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+          <button id="zoom-in" class="icon" type="button" aria-label="Zoom in"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 8h10M8 3v10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+          <button id="reset" type="button">Whole body</button>
+        </div>
+      </footer>
+
+      <dialog id="about" aria-labelledby="about-title">
+        <h2 id="about-title">About the data</h2>
+        <p>The male body is the adult male model from BodyParts3D, release 4.0, with the lungs and a few other parts that release left out taken from release 3.0.</p>
+        <p class="credit">BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>
+        <p>The female body is the Visible Human Female from the HuBMAP Human Reference Atlas, built from the U.S. National Library of Medicine’s Visible Human Project. Bones and leg muscles that it lacks were added from two other reconstructions of the same scan, each fitted onto it and left out wherever the fit was worse than 5 millimetres. It has no stomach and no muscles above the hips. Its skull and its arm, hand and foot bones open in their own views instead of in the body: the limbs were scanned in a different pose, and the brain, which comes from another donor, does not fit inside this skull.</p>
+        <p class="credit">HuBMAP Human Reference Atlas, 3D Reference Object Library, Visible Human Female, licensed under CC BY 4.0. Brain regions follow the Allen Human Reference Atlas.</p>
+        <p id="credit-bones" class="credit" hidden>Skull, ribs, arm, hand and foot bones: BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026), doi 10.57967/hf/10464, licensed under CC BY 4.0.</p>
+        <p id="credit-denver" class="credit" hidden>Leg muscles: 3D Models of the Visible Human Female, Center for Orthopaedic Biomechanics, University of Denver (Andreassen and colleagues, Scientific Data, 2023), licensed under CC BY 4.0. Re-posed here to follow the HuBMAP legs.</p>
+        <div id="credit-deep" hidden>
+          <p>Below the organs, the tissue plates are drawings and the cells and molecules are measured: one cell from an electron microscope, one neuron traced by hand, a red cell computed from its measured average shape, and molecules from their published atom positions. Each view names its own source.</p>
+          <p class="credit">Tissue plates: HuBMAP Human Reference Atlas, 2D functional tissue unit illustrations, licensed under CC BY 4.0.</p>
+          <p class="credit">Whole cell: Janelia COSEM, OpenOrganelle dataset jrc_hela-2 (Heinrich and colleagues, Nature, 2021), licensed under CC BY 4.0. Purkinje neuron: Silas Busch, Zenodo, doi 10.5281/zenodo.15066697, licensed under CC BY 4.0.</p>
+          <p class="credit">Molecules: RCSB Protein Data Bank (CC0). Red blood cell shape: Evans and Fung, Microvascular Research, 1972.</p>
+        </div>
+        <div id="credit-journeys" hidden>
+          <p>The journeys (eating, one breath of air, one trip of blood) play on the male body. The organ shapes are the model’s own, and the line that the food, air or blood follows is measured from those shapes; where it is dotted, the model has no part to measure. How the organs move is drawn for this atlas, not recorded. Digestion is played in minutes, far faster than in life; the sources used give no times for it, so the steps give none. Breathing and the heartbeat play at a real resting pace. Heart valves and ribs are not shown moving. What travels along the line is drawn far bigger than it is.</p>
+          <p>The facts and figures in each step were checked, sentence by sentence, against public-domain pages published by United States government health and science bodies, and each step links to the pages it rests on. A sentence those pages do not support was cut or reworded, so some familiar figures are missing. The wording and the comparisons are this atlas’s own. Two figures are this atlas’s own sums from sourced numbers and are marked: “a trip of blood takes about a minute” and “75 beats a minute”.</p>
+          <p class="credit">Journey facts: <a href="https://training.seer.cancer.gov" target="_blank" rel="noopener noreferrer">SEER Training Modules</a>, U.S. National Institutes of Health, National Cancer Institute; National Institute of Diabetes and Digestive and Kidney Diseases, National Institutes of Health; National Heart, Lung, and Blood Institute, National Institutes of Health, U.S. Department of Health and Human Services; National Institute of Dental and Craniofacial Research; National Institute on Deafness and Other Communication Disorders; National Institute of General Medical Sciences; MedlinePlus, National Library of Medicine; U.S. Food and Drug Administration; National Oceanic and Atmospheric Administration, JetStream. Pages read on 24 December 2026; each step links to its own. These bodies say their text is in the public domain or free of copyright. None of their text or pictures is used here.</p>
+        </div>
+        <p>For this atlas each mesh was simplified, parts that share a name were merged, female parts were renamed from their file names, and every part was sorted into a body system and given a colour.</p>
+        <p><strong>The descriptions of organs, tissues, cells, molecules and their parts, and the steps of the journeys, were written for this atlas and have not been reviewed by a medical professional or a teacher.</strong> This is a learning aid, not a medical source. Each body is one person, and sorting parts into systems involved judgement calls.</p>
+        <p class="fine">Drawn with Three.js (MIT). Set in Cormorant Garamond and Atkinson Hyperlegible Next (SIL Open Font License).</p>
+        <form method="dialog"><button type="submit">Close</button></form>
+      </dialog>
+
+      <noscript><p id="nojs">Human Atlas needs JavaScript and WebGL to draw the model.</p></noscript>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

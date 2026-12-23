@@ -1,0 +1,83 @@
+// Colour families. The pipeline tags each part with one of these keys.
+export const SELECT_COLOR = 0xf0b03c;
+
+export const TONES: Record<string, { color: number; rough: number }> = {
+  bone: { color: 0xe6dabd, rough: 0.72 },
+  cartilage: { color: 0xb9d2d4, rough: 0.55 },
+  tooth: { color: 0xf3efe2, rough: 0.35 },
+  muscle: { color: 0xa5453d, rough: 0.5 },
+  tendon: { color: 0xd8cdb8, rough: 0.6 },
+  artery: { color: 0xc8362b, rough: 0.4 },
+  vein: { color: 0x3f63b0, rough: 0.4 },
+  heart: { color: 0xa83a3a, rough: 0.42 },
+  valve: { color: 0xe6d3c2, rough: 0.45 },
+  brain: { color: 0xd8a59d, rough: 0.55 },
+  white: { color: 0xece3d2, rough: 0.6 },
+  nucleus: { color: 0xb07f86, rough: 0.55 },
+  fluid: { color: 0x86b4c8, rough: 0.35 },
+  nerve: { color: 0xe4c64d, rough: 0.5 },
+  lung: { color: 0xd58d8b, rough: 0.6 },
+  airway: { color: 0x9cc3cd, rough: 0.5 },
+  gut: { color: 0xd49880, rough: 0.45 },
+  liver: { color: 0x8a4838, rough: 0.42 },
+  bile: { color: 0x6f9a4b, rough: 0.45 },
+  gland: { color: 0xd8b15a, rough: 0.5 },
+  fat: { color: 0xead9a0, rough: 0.7 },
+  kidney: { color: 0x8c4949, rough: 0.45 },
+  cortex: { color: 0xbd746a, rough: 0.5 },
+  urinary: { color: 0xd4b05c, rough: 0.5 },
+  reproductive: { color: 0xc789a1, rough: 0.5 },
+  lymph: { color: 0x7ea26a, rough: 0.5 },
+  eye: { color: 0xe8edef, rough: 0.25 },
+  sense: { color: 0xc5a1c7, rough: 0.5 },
+  skin: { color: 0xdfb298, rough: 0.6 },
+  hair: { color: 0x3a2d24, rough: 0.8 },
+  default: { color: 0xc9c9c9, rough: 0.6 },
+
+  // Molecules: one colour per kind of chain, then what is bound to them.
+  mol1: { color: 0x6fa3cf, rough: 0.55 },
+  mol2: { color: 0xd58a62, rough: 0.55 },
+  mol3: { color: 0x8dbb78, rough: 0.55 },
+  mol4: { color: 0xc48ab8, rough: 0.55 },
+  mol5: { color: 0xd6c268, rough: 0.55 },
+  mol6: { color: 0x76c2b6, rough: 0.55 },
+  mol7: { color: 0xa998d8, rough: 0.55 },
+  mol8: { color: 0xd67f88, rough: 0.55 },
+  dna1: { color: 0x5f8fd0, rough: 0.5 },
+  dna2: { color: 0xd9a05c, rough: 0.5 },
+  ligand: { color: 0xd4473a, rough: 0.35 },
+  ion: { color: 0xb9c4cc, rough: 0.3 },
+
+  // Cells.
+  membrane: { color: 0xcfe9e2, rough: 0.5 },
+  cellnucleus: { color: 0x7f6cb3, rough: 0.55 },
+  mito: { color: 0xd8774a, rough: 0.5 },
+  er: { color: 0x6aa6c4, rough: 0.55 },
+  golgi: { color: 0xd8b84e, rough: 0.5 },
+  endosome: { color: 0x98c36c, rough: 0.5 },
+  tubule: { color: 0xe6e0d0, rough: 0.6 },
+  redcell: { color: 0xb5332e, rough: 0.38 },
+  cellbody: { color: 0xc98a6b, rough: 0.5 },
+  dendrite: { color: 0x9fb7d6, rough: 0.5 },
+  dendritefine1: { color: 0x86b3c9, rough: 0.55 },
+  dendritefine2: { color: 0xb5a3d6, rough: 0.55 },
+};
+
+// The swatch shown beside each system in the list.
+export const SYSTEM_TONE: Record<string, string> = {
+  skeletal: 'bone',
+  muscular: 'muscle',
+  cardiovascular: 'artery',
+  nervous: 'nerve',
+  respiratory: 'lung',
+  digestive: 'gut',
+  urinary: 'kidney',
+  reproductive: 'reproductive',
+  endocrine: 'gland',
+  lymphatic: 'lymph',
+  sensory: 'sense',
+  connective: 'tendon',
+  integumentary: 'skin',
+};
+
+export const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;

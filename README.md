@@ -1,0 +1,271 @@
+# Human Atlas
+
+A 3D atlas of the human body that runs in the browser. Turn the model, switch
+body systems on and off, click a part to name it, search by name, open an organ
+on its own and cut into it, and switch between a male and a female body. Below
+the organ there are three more levels: 20 tissue drawings, 3 cells and 14
+molecules, linked to each other and to the organs they belong to.
+
+Three journeys show what happens, one step at a time: what happens when you eat
+(12 steps), one breath of air (8) and one trip of blood (10). In each step the
+camera goes to the place, the organs at work light up and move, the food, air
+or red blood cell travels along a line measured from the organs' own shapes,
+and a short text explains it at two reading levels: Simple (about age 8 to 10)
+and More detail. A journey can play by itself, be read aloud in the browser's
+own voice, open a tissue, cell or molecule and come back, and it ends with four
+questions.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+`npm run build` writes a static site to `dist/`. There is no backend.
+`npm test` runs the pipeline's unit tests.
+
+## Links
+
+| Link | Opens |
+|---|---|
+| `#FMA7205` | A part of the male body |
+| `#organ/heart` | An organ view; add `/FMA9291` to select a part in it |
+| `#tissue/kidney-filter` | A tissue drawing; add `/Podocyte` to select a cell type |
+| `#cell/whole-cell` | A cell; add a part id to select it |
+| `#molecule/hemoglobin` | A molecule; add `/c1` to select a chain |
+| `#journey/eating/5` | A step of a journey: `eating`, `breathing` or `blood`. One past the last step opens the questions |
+| `#female` | The female body; the same forms follow, as in `#female/organ/brain` |
+
+## How it is put together
+
+| Path | What it does |
+|---|---|
+| `src/atlas.ts` | The Three.js scene: loading, materials, picking, camera, cutaway, and "specimens" (an organ, a cell or a molecule shown on its own) |
+| `src/molecule.ts` | Draws a molecule from its atom positions, as spheres or as backbone tubes |
+| `src/plate.ts` | The flat tissue drawings: pan, zoom, and picking a cell type |
+| `src/journey.ts` | Plays a journey: steps, the marker and how it changes, the meter, Play, read aloud, the questions |
+| `src/motion.ts` | How organs move in a journey: a hinge (jaw, epiglottis), a swell (diaphragm, lungs, heart) and a squeeze that travels along a tube (food pipe, stomach, intestines) |
+| `src/main.ts` | The page around it: body switch, systems list, view panel, search, part card, links |
+| `src/content/organ-text.ts` | The written descriptions of organs and well-known parts |
+| `src/content/deep-text.ts` | The written descriptions of tissues, cells, molecules and their parts |
+| `src/tones.ts` | Colour for each tissue type |
+| `pipeline/build-assets.mjs` | Builds each body into `public/atlas/<body>/` |
+| `pipeline/sources/` | One reader per dataset; each returns named parts with meshes |
+| `pipeline/organs.mjs` | Which parts make up each organ view, and how they are grouped |
+| `pipeline/align.mjs` | Fits one dataset onto another (rotation, scale, shift) |
+| `pipeline/deep.mjs` | Which tissues, cells and molecules exist, how they link, and how each is built |
+| `pipeline/fetch-deep.mjs` | Downloads the raw data for those three levels |
+| `pipeline/journeys/` | One file per journey: its steps, both texts, the source pages each step rests on, questions, which parts light up, where the marker goes and what moves |
+| `pipeline/journeys/sources.mjs` | The public-domain pages the journeys' facts were checked against: publisher, title and address |
+| `pipeline/journeys.mjs` | Builds each journey: checks the definition, finds its parts by name, measures the routes and writes the scene |
+| `pipeline/centreline.mjs` | Finds the line down the middle of a tube or a bag from its mesh |
+| `pipeline/lib/mesh.mjs` | Reading, welding, simplifying and writing meshes |
+| `public/atlas/<body>/` | One compressed GLB per body system, one full-detail GLB per organ, `manifest.json` |
+| `public/atlas/deep/` | Tissue drawings, cell meshes, molecule files and their catalogue, `index.json`; shared by both bodies |
+| `public/atlas/male/journeys/` | One GLB (the journey's parts at full detail) and one JSON (steps, routes, movements) per journey |
+
+An organ view loads that organ's own file, which holds its meshes at full
+source detail; the whole-body files are simplified.
+
+## Rebuilding the meshes
+
+`public/atlas/` is already built, so this is only needed to change the pipeline.
+`npm run assets` builds every body whose raw data is present, and the deeper
+levels; `npm run assets male`, `female` or `deep` builds one. `npm run assets
+journeys` rebuilds only the journeys, from the male body's raw data. For each
+stretch of a route the build prints its length and how much of the line lies
+inside its part.
+
+**Male body**
+
+1. Download from <https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/>
+   into `data/raw/`: `isa_BP3D_4.0_obj_99.zip` and the six `isa_*.txt` and
+   `partof_*.txt` tables. Unzip the meshes into `data/raw/obj/`.
+2. Download from `…/bodyparts3d/20110915/` into `data/raw/v3/`:
+   `BodyParts3D_3.0_obj_99.zip`, `parts_list_e.txt`, `composite_parts.txt` and
+   `conventional_part_of.txt`. Unzip the meshes into `data/raw/v3/obj/`.
+
+Release 4.0 has no lung tissue, facial muscles or several trunk muscles, so
+those 93 parts come from release 3.0.
+
+**Female body**
+
+1. Download
+   <https://cdn.humanatlas.io/digital-objects/ref-organ/united-female/v1.5/assets/3d-vh-f-united.glb>
+   (211 MB) into `data/raw/hra/`.
+2. Optional, for the skull, ribs, arm and foot bones: from the Hugging Face
+   dataset `BoneHub/visible-human-3d-models`, download the folders under
+   `visible_human_3d_models/CT/Mesh/02_Female/` into `data/raw/bonehub/`
+   (`SKULL`, `THORAX`, `SPINAL_COLUMN`, and so on).
+3. Optional, for leg muscles: the University of Denver set, "3D Models of the
+   Visible Human Female". Its own site only allows downloads from a browser.
+   The same files are mirrored in the GitHub repository
+   `ingvilddevold/muscle-growth` under `data/VHF_surfaces/`; put the `Left` and
+   `Right` folders in `data/raw/denver/`.
+
+Both optional sets are scans of the same donor, in the scan's own position.
+The build fits each onto the HuBMAP bones and prints the gap it measured. A
+bone or muscle that ends up more than 5 mm off, or outside the skin, is not
+placed in the body; nor is a skull that the brain does not fit inside.
+
+**Tissues, cells and molecules**
+
+```bash
+node pipeline/fetch-deep.mjs
+```
+
+```bash
+npm run assets deep
+```
+
+The first command downloads about 115 MB into `data/raw/` and keeps files it
+already has. Name a level (`molecules`, `tissues`, `neuron`, `cell`) to fetch
+only that one. The red blood cell needs no download: it is computed from a
+published equation.
+
+## Known gaps
+
+- Male body: no thyroid gland, spinal cord, lymph nodes or nerves beyond the
+  head, because the source data has none.
+- Female body: no stomach, and no muscles above the hips. Its arm, hand and
+  foot bones come from a scan in a different pose from the HuBMAP skin, so they
+  are not placed in the body; they open in their own views. So does the skull.
+  It is placed to within about 2 mm by the neck vertebrae, but HuBMAP's brain
+  comes from another donor and was centred in the head, not in this skull: 4%
+  of its surface would lie outside the bone, by up to 6 mm. The build measures
+  this and keeps the skull out of the body while it is more than 1%. The leg
+  muscles were re-posed to follow HuBMAP's straightened legs, which bends them
+  slightly from their scanned shape.
+- Organ views differ between the bodies because the data does: the male body
+  has no kidney interior, the female skull is two pieces.
+- Tissue is flat. The plates are HuBMAP's drawings, not scans. Seven of the 27
+  were left out: the very large gum drawing, the placenta, and five kidney
+  tubule segments. On three plates (intestine villus, both spleen plates) some
+  cell types have no outline in the source and cannot be picked.
+- The whole cell is a HeLa cell, a cancer cell line grown in the lab, not a
+  typical body cell. The data is a block 48 by 33 by 6 micrometres that also
+  holds the corners of two neighbouring cells. About 40,000 small vesicles are
+  left out, and the meshes are simplified.
+- Molecules are single measured structures. Rhodopsin is from a cow, because no
+  human structure was used; collagen and DNA are short lab-made pieces. Each
+  view says which.
+- Journeys play on the male body only: the female body has no mouth, food pipe
+  or stomach. Starting one from the female body switches bodies and says so.
+- In a journey the shapes are the model's, but the movement is drawn, not
+  recorded: how far and how each organ moves is an illustration of what the
+  sources describe. Heart valves and ribs do not move. Digestion is played in
+  minutes, far faster than in life; the sources used give no times for it, so
+  the steps give none. Breathing (15 breaths a minute) and the heartbeat (one
+  every 0.8 seconds) play at a real resting pace; how long each part of a
+  heartbeat lasts is drawn.
+- A journey's line is dotted where the model has no part to measure: the
+  hollow inside of the nose and throat, the finest blood vessels in the lung
+  and the muscle, the small gaps between neighbouring parts, and the very end
+  of the gut. The model also has no parotid saliva glands, no wisdom teeth (it
+  has 28 teeth), no lymph route for fat, and no separate part for the caecum or
+  the sigmoid colon; the text names these but they cannot be lit up. The left
+  main bronchus is in four pieces up to 15 mm apart.
+- What travels along the line is drawn far bigger than it is. Vessels carrying
+  blood low in oxygen are coloured blue only to tell them apart; the journey
+  says human blood is red. The red blood cell is drawn bright red with its
+  oxygen, which is sourced, and a darker red without, which is this project's
+  own choice: the sources used do not describe that shade.
+- Journey facts were checked, sentence by sentence, against public-domain
+  pages of United States government bodies (listed under Credits), and every
+  step links to the pages it rests on. A sentence those pages do not support
+  was cut or reworded, so some familiar figures are missing: how long food
+  stays in the stomach and the intestines, the surface of the lungs, the size
+  of a red blood cell, the gases in the air you breathe out. Two figures are
+  this project's own sums from sourced numbers and are marked as such: "a trip
+  of blood takes about a minute" and "75 beats a minute". One source page says
+  the atria and ventricles "contract at the same time", meaning the two sides
+  of the heart; the order shown (top rooms, then bottom rooms) follows another.
+- An earlier draft of the journeys was checked against a textbook, OpenStax
+  *Anatomy and Physiology 2e*. That book is licensed CC BY-NC-SA 4.0 and asks
+  not to be used with AI systems without permission, so it is no longer a
+  source: every fact kept has been re-checked against the pages under Credits,
+  and what could not be found there was removed.
+- Read aloud uses whatever voices the browser has, so it sounds different on
+  each device and is missing on some.
+- Parts are sorted into systems by rules over their names. Most are right;
+  some borderline cases (muscles of the tongue, for instance) are a judgement call.
+- **The descriptions of organs, tissues, cells, molecules and their parts, and
+  the steps of the journeys, were written for this project and have not been
+  reviewed by a medical professional or a teacher.** This is a learning aid,
+  not a medical source.
+
+## Credit
+
+BodyParts3D, © The Database Center for Life Science licensed under CC
+Attribution 4.0 International. Meshes were simplified, merged and re-oriented.
+
+HuBMAP Human Reference Atlas, 3D Reference Object Library, Visible Human Female
+United v1.5, CC BY 4.0, built from the U.S. National Library of Medicine's
+Visible Human Project. Brain regions follow the Allen Human Reference Atlas.
+Meshes were simplified, renamed from their file names and regrouped.
+
+Bones, when present: BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026),
+doi:10.57967/hf/10464, CC BY 4.0. Meshes were simplified and aligned.
+
+Leg muscles, when present: 3D Models of the Visible Human Female, Center for
+Orthopaedic Biomechanics, University of Denver, CC BY 4.0. Andreassen and
+colleagues, "Three Dimensional Lower Extremity Musculoskeletal Geometry of the
+Visible Human Female and Male", Scientific Data 10, 34 (2023),
+doi:10.1038/s41597-022-01905-2. Meshes were simplified, aligned and re-posed.
+
+Tissue drawings: HuBMAP Human Reference Atlas, 2D Functional Tissue Unit
+illustrations, CC BY 4.0. Each drawing was split into a picture and a layer of
+cell outlines, and stripped of scripts and outside links.
+
+Whole cell: Janelia OpenOrganelle, dataset `jrc_hela-2`, CC BY 4.0. Heinrich
+and colleagues, "Whole-cell organelle segmentation in volume electron
+microscopy", Nature 599, 141 (2021). Meshes were simplified.
+
+Neuron: Busch, human Purkinje cell reconstructions, Zenodo record 15066697,
+CC BY 4.0. The tracing was turned into tubes.
+
+Red blood cell: computed from the shape equation of Evans and Fung,
+Microvascular Research 4, 335 (1972).
+
+Molecules: RCSB Protein Data Bank; coordinates are in the public domain (CC0).
+Each view names its entry.
+
+Journey facts were checked against the pages below, read on 24 December 2026.
+All are published by bodies of the United States government, which say their
+text is in the public domain or free of copyright. They are used as sources of
+facts and figures only: the wording, the comparisons and the drawings of
+movement are this project's own, and none of their text or pictures is copied.
+The full list, with addresses, is in `pipeline/journeys/sources.mjs`.
+
+- SEER Training Modules, U.S. National Institutes of Health, National Cancer
+  Institute, <https://training.seer.cancer.gov>: Introduction to the Digestive
+  System, UGI Tract Anatomy, Anatomy (colorectal module), Introduction to the
+  Respiratory System, Anatomy (lung module), Introduction to the
+  Cardiovascular System.
+- National Institute of Diabetes and Digestive and Kidney Diseases, National
+  Institutes of Health: Your Digestive System & How it Works; Symptoms &
+  Causes of Gas in the Digestive Tract.
+- National Heart, Lung, and Blood Institute, National Institutes of Health,
+  U.S. Department of Health and Human Services: How the Lungs Work; How the
+  Heart Works; Hemolytic Anemia; World Blood Donor Day (news, 2021).
+- National Institute of Dental and Craniofacial Research: Saliva & Salivary
+  Gland Disorders, <https://www.nidcr.nih.gov/health-info/saliva-salivary-gland-disorders>.
+- National Institute on Deafness and Other Communication Disorders: Taking
+  Care of Your Voice.
+- National Institute of General Medical Sciences: Roses Are Red and So Is . . .
+  Blood? (Biomedical Beat, 2019; archived).
+- Source: MedlinePlus, National Library of Medicine: the health topic
+  summaries Carbohydrates, Dietary Proteins, Dietary Fats and Blood, and the
+  MedlinePlus Genetics pages HBB gene and HBA2 gene.
+- U.S. Food and Drug Administration: Pulse Oximeter Basics.
+- National Oceanic and Atmospheric Administration, JetStream: The Atmosphere.
+
+Two of these state no reuse terms on the site itself. The SEER modules are a
+National Cancer Institute product, and the institute's policy is that the text
+of its products is free of copyright. The NOAA page gives none; the National
+Weather Service, which wrote JetStream, says its web information is in the
+public domain unless noted. Only two numbers are taken from it.
+
+Drawn with Three.js (MIT). Typefaces: Cormorant Garamond and Atkinson
+Hyperlegible Next (SIL Open Font License).

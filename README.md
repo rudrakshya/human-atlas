@@ -195,6 +195,18 @@ published equation.
   reviewed by a medical professional or a teacher.** This is a learning aid,
   not a medical source.
 
+## Licence
+
+The code and the text written for this project (the descriptions and the
+journeys) are under the MIT licence: see [LICENSE](LICENSE).
+
+The data in `public/atlas/` is not. It was made from other people's open
+datasets and stays under their licences, which are CC BY 4.0, or public domain
+for the molecules: see [public/atlas/LICENSE.md](public/atlas/LICENSE.md) and
+the credits below. If you reuse those files, credit the sources and say the
+files were changed. Three.js and the typefaces come from npm under their own
+licences.
+
 ## Credit
 
 BodyParts3D, © The Database Center for Life Science licensed under CC

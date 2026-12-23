@@ -15,6 +15,8 @@ and More detail. A journey can play by itself, be read aloud in the browser's
 own voice, open a tissue, cell or molecule and come back, and it ends with four
 questions.
 
+**Open it: <https://rudrakshya.github.io/human-atlas/>**
+
 ## Run it
 
 ```bash
@@ -23,6 +25,9 @@ npm run dev
 ```
 
 `npm run build` writes a static site to `dist/`. There is no backend.
+Every push to `main` runs the tests, builds the site and publishes it to
+GitHub Pages (`.github/workflows/deploy.yml`). The built site uses relative
+addresses, so it also works from any other folder on a static host.
 `npm test` runs the pipeline's unit tests.
 
 ## Links

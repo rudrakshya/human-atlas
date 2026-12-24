@@ -1,8 +1,9 @@
 import './style.css';
-import { Atlas, type CutAxis, type JourneyInfo, type Manifest, type OrganInfo, type PartInfo, type Specimen, type SystemInfo } from './atlas';
+import { Atlas, type CutAxis, type Insets, type JourneyInfo, type Manifest, type OrganInfo, type PartInfo, type Specimen, type SystemInfo } from './atlas';
 import { JourneyPlayer, type JourneyData } from './journey';
 import type { MoleculePart, MoleculeStyle } from './molecule';
 import { Plate, loadPlate, type LoadedPlate } from './plate';
+import { Sheet, pull } from './sheet';
 import { TONES, SYSTEM_TONE, css } from './tones';
 import { ORGAN_TEXT, noteFor } from './content/organ-text';
 import { DEEP_TEXT, deepNote } from './content/deep-text';
@@ -26,15 +27,28 @@ const BODIES = ['male', 'female'];
 // Systems drawn on arrival. Muscles and connective tissue cover everything
 // else, so they wait until asked for.
 const OPEN_AT_START = ['skeletal', 'cardiovascular', 'nervous', 'respiratory', 'digestive', 'urinary', 'reproductive', 'endocrine', 'lymphatic', 'sensory', 'integumentary'];
-const BODY_HINT = 'Drag to turn the body. Scroll to zoom. Click a part to name it.';
-const JOURNEY_HINT = 'Press Next to go on. Drag to turn the body. Click a lit part to name it.';
 /** Journeys need a mouth, a food pipe and a stomach, which only this body has. */
 const JOURNEY_BODY = 'male';
-const ORGAN_HINT = 'Drag to turn it. Click a part to name it. Use “Cut away” to look inside.';
-const DEEP_HINT: Record<DeepKind, string> = {
-  tissue: 'Drag to move the drawing. Scroll to zoom. Click a cell to name its type.',
-  cell: ORGAN_HINT,
-  molecule: 'Drag to turn it. Click a chain to name it. “Backbone” shows how each chain is folded.',
+
+/** A phone held sideways: panels stand beside the model. The same rule is in style.css. */
+const sideways = matchMedia('(max-height: 500px) and (min-width: 501px) and (max-width: 1000px)');
+const slim = matchMedia('(max-width: 820px)');
+/** A phone or small tablet held upright: panels slide up from the bottom. */
+const upright = () => slim.matches && !sideways.matches;
+const small = () => slim.matches || sideways.matches;
+
+/** Fingers and mice do different things, so the hints name what this device can do. */
+const touch = matchMedia('(hover: none) and (pointer: coarse)');
+const hintFor = (view: 'body' | 'journey' | 'organ' | DeepKind): string => {
+  const t = touch.matches;
+  const tap = t ? 'Tap' : 'Click';
+  switch (view) {
+    case 'body': return t ? 'Drag to turn. Pinch to zoom. Tap a part to name it.' : 'Drag to turn the body. Scroll or pinch to zoom. Click a part to name it.';
+    case 'journey': return `Press Next to go on. Drag to turn the body. ${tap} a lit part to name it.`;
+    case 'tissue': return t ? 'Drag to move. Pinch to zoom. Tap a cell to name its type.' : 'Drag to move the drawing. Scroll or pinch to zoom. Click a cell to name its type.';
+    case 'molecule': return `Drag to turn it. ${tap} a chain to name it. “Backbone” shows how each chain is folded.`;
+    default: return `Drag to turn it. ${tap} a part to name it. Use “Cut away” to look inside.`;
+  }
 };
 
 const toneColor = (tone: string) => css((TONES[tone] ?? TONES.default).color);
@@ -158,6 +172,16 @@ interface Entry { key: string; part?: PartInfo; organ?: OrganInfo; deep?: DeepIt
 function say(text: string, error = false) {
   statusEl.textContent = text;
   statusEl.toggleAttribute('data-error', error);
+  statusEl.removeAttribute('data-hint');
+}
+
+/** Says how to use what is open. On a small screen it goes once the user has got the idea. */
+function hint(view: Parameters<typeof hintFor>[0]) {
+  say(hintFor(view));
+  statusEl.setAttribute('data-hint', '');
+}
+for (const name of ['pointerdown', 'wheel']) {
+  for (const el of [canvas, $('plate')]) el.addEventListener(name, () => { if (statusEl.hasAttribute('data-hint')) statusEl.setAttribute('data-hint', 'done'); }, { passive: true });
 }
 
 /** Fetches a JSON file. A missing file comes back as the app's own HTML page on some hosts, so the type is checked. */
@@ -282,7 +306,7 @@ function start() {
     }
     const settled = await Promise.allSettled(loads);
     if (mine !== turn) return;
-    if (settled.every((r) => r.status === 'fulfilled')) say(BODY_HINT);
+    if (settled.every((r) => r.status === 'fulfilled')) hint('body');
     if (route) await follow(route);
   }
 
@@ -477,16 +501,98 @@ function start() {
 
   $('restore').addEventListener('click', () => { atlas.restoreHidden(); syncLegend(); });
 
-  $('systems-toggle').addEventListener('click', (e) => {
-    const open = legend.toggleAttribute('data-open');
-    (e.currentTarget as HTMLElement).setAttribute('aria-expanded', String(open));
+  // ---------- small screens ----------
+
+  const toggle = $('systems-toggle');
+  /** The bottom bar's height. A journey does without it. */
+  const barHeight = () => (journey ? 0 : $('foot').offsetHeight);
+  const sheet = new Sheet(legend, $<HTMLButtonElement>('legend-grip'), {
+    stops: () => {
+      const h = innerHeight, bar = barHeight();
+      const full = h - bar - 58;
+      // A journey can also be lowered until only its title and buttons show.
+      return journey ? [$('journey-nav').offsetHeight + 74, Math.round(h * 0.46), full] : [Math.round((h - bar) * 0.48), full];
+    },
+    closes: () => journey === null,
+    changed: (open) => {
+      toggle.setAttribute('aria-expanded', String(open));
+      legend.toggleAttribute('data-low', journey !== null && upright() && sheet.level === 0);
+      arrange();
+    },
   });
+  toggle.addEventListener('click', () => (sheet.open ? sheet.hide() : sheet.show(0)));
+
+  /** The card opens short, with the rest of what it says a swipe or a press away. */
+  function openCard(whole: boolean) {
+    card.toggleAttribute('data-whole', whole);
+    $('card-grip').setAttribute('aria-expanded', String(whole));
+    $('card-grip').setAttribute('aria-label', whole ? 'Show less about this part' : 'Show more about this part');
+    drawLeader();
+  }
+  $('card-grip').addEventListener('click', () => openCard(!card.hasAttribute('data-whole')));
+  pull(card, {
+    start: () => upright() && !journey,
+    move: (dy) => { card.dataset.pulled = ''; card.style.transform = `translateY(${Math.max(dy, dy / 6)}px)`; drawLeader(); },
+    end: (dy, speed) => {
+      delete card.dataset.pulled;
+      card.style.transform = '';
+      const rest = dy + speed * 140;
+      if (rest < -36) openCard(true);
+      else if (rest > 60) { if (card.hasAttribute('data-whole') && rest < 260) openCard(false); else deselect(); }
+      drawLeader();
+    },
+  });
+
+  /** Set while a part has been flown to, so that it is centred in what the card leaves free. */
+  let aimed = false;
+  const cardShows = () => !card.hidden && !(upright() && !journey && sheet.open);
+
+  /** The line above the bottom bar where the hint is written. */
+  const HINT_ROOM = 26;
+
+  /** How much of each edge of the model is covered. */
+  function covered(withCard: boolean): Insets {
+    const out: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
+    if (!small()) {
+      if (journey) out.left = Math.max(0, Math.round(legend.getBoundingClientRect().right));
+      return out;
+    }
+    out.top = Math.round($('top').getBoundingClientRect().bottom) + 4;
+    if (upright()) {
+      const bar = barHeight();
+      const stops = sheet.open ? sheet.heights : [];
+      // Pulled up to full height the sheet hides the model anyway, so the view stays as it was.
+      out.bottom = bar + (sheet.open ? Math.min(stops[sheet.level], stops[stops.length - 2]) : HINT_ROOM);
+      if (withCard && cardShows()) {
+        if (journey) out.top = card.offsetTop + card.offsetHeight;
+        else out.bottom = bar + 10 + card.offsetHeight;
+      }
+    } else {
+      // The buttons take only a corner, so the model may reach part of the way down beside them.
+      if (!journey) out.bottom = 26;
+      if (sheet.open || journey) out.left = legend.offsetWidth;
+      if (withCard && cardShows()) out.right = innerWidth - card.offsetLeft;
+    }
+    return out;
+  }
+  
+  /** Fits the view to the space the panels leave, unless the user has moved it themself. */
+  function arrange() {
+    const changed = syncInsets();
+    if (!changed || !small() || !cur || flat() || atlas.moved) return;
+    if (journey) player.refit();
+    else atlas.reset();
+  }
+  const relayout = () => { sheet.refit(); openCard(card.hasAttribute('data-whole')); arrange(); if (journey && !small()) player.refit(); };
+  for (const query of [sideways, slim]) query.addEventListener('change', relayout);
 
   // ---------- closer views: organ, tissue, cell, molecule ----------
 
   const cutAmount = $<HTMLInputElement>('cut-amount');
   const cutButtons = [...document.querySelectorAll<HTMLButtonElement>('#cut-axis button')];
   const styleButtons = [...document.querySelectorAll<HTMLButtonElement>('#mol-style button')];
+
+  let inJourney = false;
 
   function showPanel() {
     const close = organ !== null || deep !== null;
@@ -495,32 +601,27 @@ function start() {
     $('journey-panel').hidden = journey === null;
     legend.toggleAttribute('data-journey', journey !== null);
     stage.toggleAttribute('data-journey', journey !== null);
-    $('systems-toggle').textContent = deep?.kind === 'tissue' ? 'Cells' : close ? 'Parts' : 'Systems';
+    toggle.querySelector('span')!.textContent = deep?.kind === 'tissue' ? 'Cells' : close ? 'Parts' : 'Explore';
     $('reset').textContent = journey ? 'This step' : close ? 'Fit in view' : 'Whole body';
     // From a closer view that a journey led to, the way back is to the journey.
     $('organ-back').lastChild!.textContent = resume && close ? ' Back to the journey' : ' Whole body';
-    legend.scrollTop = 0;
-    syncInsets();
+    $('legend-scroll').scrollTop = 0;
+    // A journey is read while the body is watched, so its panel stays up.
+    if (inJourney !== (journey !== null)) {
+      inJourney = journey !== null;
+      if (inJourney) sheet.show(1);
+      else sheet.hide();
+    } else syncInsets();
   }
 
-  /**
-   * While a journey plays its panel covers part of the model, so the camera
-   * is told to centre what it looks at in the part left free.
-   */
-  function syncInsets() {
-    if (!journey) { atlas.setInsets(0, 0); return; }
-    const r = legend.getBoundingClientRect();
-    const below = r.left < 4 && r.right > innerWidth - 4;
-    if (below) atlas.setInsets(0, Math.max(0, innerHeight - r.top));
-    else atlas.setInsets(Math.max(0, r.right), 0);
+  /** Tells the camera and the drawing which part of the screen is free. Returns whether that changed. */
+  function syncInsets(): boolean {
+    const next = covered(aimed);
+    const changed = atlas.setInsets(next);
+    plate.setInsets(small() ? next : null);
+    return changed;
   }
-  addEventListener('resize', syncInsets);
-  // On a narrow screen the panel slides up; once it has, the step is centred in what is left.
-  legend.addEventListener('transitionend', (e) => {
-    if (e.target !== legend || !journey) return;
-    syncInsets();
-    player.refit();
-  });
+  addEventListener('resize', () => { if (small()) { sheet.refit(); arrange(); } else syncInsets(); });
 
   // ---------- journeys ----------
 
@@ -594,7 +695,7 @@ function start() {
       // The first step's text decides how tall the panel is.
       syncInsets();
       player.refit();
-      say(JOURNEY_HINT);
+      hint('journey');
     } else if (step !== player.index) {
       player.go(step);
     }
@@ -623,7 +724,7 @@ function start() {
       buildPanel();
       showPanel();
       syncLegend();
-      say(ORGAN_HINT);
+      hint('organ');
       // A part that stayed selected keeps its card, minus the button that led here.
       const kept = atlas.selection;
       if (kept) showCard(kept);
@@ -631,7 +732,7 @@ function start() {
     }
     if (part && o.parts.includes(part)) {
       atlas.select(part);
-      atlas.focus(part);
+      flyToPart(part);
     }
     writeRoute();
   }
@@ -701,7 +802,7 @@ function start() {
       }
       showPanel();
       syncLegend();
-      say(DEEP_HINT[item.kind]);
+      hint(item.kind);
     }
     if (part && item.parts.some((p) => p.id === part)) pick(part, true);
     writeRoute();
@@ -728,7 +829,7 @@ function start() {
     resume = null;
     showPanel();
     syncLegend();
-    say(BODY_HINT);
+    hint('body');
     const sel = atlas.selection;
     if (sel) showCard(sel);
     else card.hidden = true;
@@ -738,13 +839,9 @@ function start() {
 
   /** Selects a part of the open tissue, cell or molecule. */
   function pick(id: string, fly: boolean) {
-    if (flat()) {
-      plate.select(id);
-      if (fly) plate.focus(id);
-    } else {
-      atlas.select(id);
-      if (fly) atlas.focus(id);
-    }
+    if (flat()) plate.select(id);
+    else atlas.select(id);
+    if (fly) flyToPart(id);
   }
 
   /** What each rung of the ladder leads to from the open view: nothing, or one or more places. */
@@ -995,6 +1092,8 @@ function start() {
     card.hidden = !part;
     tip.hidden = true;
     if (!part || !cur) {
+      aimed = false;
+      syncInsets();
       writeRoute();
       syncLegend();
       drawLeader();
@@ -1048,28 +1147,48 @@ function start() {
     }
     linkBtn.hidden = !cardLink;
     if (cardLink) linkBtn.textContent = `Open ${midSentence(cardLink.title)}`;
-    if (flat()) uncover();
+    if (small()) {
+      openCard(false);
+      if (!journey) sheet.hide();
+      syncInsets();
+    }
+    uncover();
     $('act-isolate').setAttribute('aria-pressed', String(!flat() && atlas.isolating));
     writeRoute();
     drawLeader();
   }
 
-  /** On a tissue plate the card can land on top of the cell just clicked; if so, slide the drawing clear of it. */
+  /** The card can land on top of what was just picked; if so, the view moves to show it. */
   function uncover() {
+    if (!flat()) {
+      if (small()) atlas.reveal(covered(true));
+      return;
+    }
     const at = plate.anchorOnScreen();
+    if (!at) return;
     const r = card.getBoundingClientRect();
-    if (!at || r.left < 40) return; // on narrow screens the card sits below the drawing
-    if (at.x > r.left - 48 && at.y < r.bottom + 24) plate.panBy(r.left - 48 - at.x, 0);
+    if (upright()) {
+      if (at.y > r.top - 36) plate.panBy(0, r.top - 36 - at.y);
+    } else if (at.x > r.left - 48 && at.y < r.bottom + 24) plate.panBy(r.left - 48 - at.x, 0);
+  }
+
+  /** Flies to a part, into the middle of the space its card leaves. */
+  function flyToPart(id: string) {
+    aimed = small();
+    if (aimed) openCard(false);
+    syncInsets();
+    if (flat()) plate.focus(id);
+    else atlas.focus(id);
   }
 
   function drawLeader() {
-    const at = card.hidden ? null : flat() ? plate.anchorOnScreen() : atlas.anchorOnScreen();
+    const at = !cardShows() ? null : flat() ? plate.anchorOnScreen() : atlas.anchorOnScreen();
     if (!at) { leader.setAttribute('data-off', ''); return; }
     leader.removeAttribute('data-off');
     const r = card.getBoundingClientRect();
     const stacked = r.left < 40; // the card sits under the model on narrow screens
     const tx = stacked ? r.left + r.width / 2 : r.left;
-    const ty = stacked ? r.top : r.top + 34;
+    const ty = !stacked ? r.top + 34 : at.y > r.bottom ? r.bottom : r.top;
     leaderLine.setAttribute('x1', String(at.x));
     leaderLine.setAttribute('y1', String(at.y));
     leaderLine.setAttribute('x2', String(tx));
@@ -1095,9 +1214,7 @@ function start() {
   });
   $('act-zoom').addEventListener('click', () => {
     const id = selectedId();
-    if (!id) return;
-    if (flat()) plate.focus(id);
-    else atlas.focus(id);
+    if (id) flyToPart(id);
   });
   $('act-organ').addEventListener('click', () => {
     const id = atlas.selection?.id;
@@ -1133,7 +1250,7 @@ function start() {
       }
     }
     atlas.select(id);
-    if (fly) atlas.focus(id);
+    if (fly) flyToPart(id);
   }
 
   // ---------- scale bar ----------
@@ -1161,6 +1278,7 @@ function start() {
   }
 
   function onFrame() {
+    if (stage.hasAttribute('data-moved') !== atlas.moved) stage.toggleAttribute('data-moved', atlas.moved);
     drawLeader();
     drawScale();
   }
@@ -1263,7 +1381,8 @@ function start() {
       e.preventDefault();
       q.focus();
     } else if (e.key === 'Escape' && !typing && !$<HTMLDialogElement>('about').open) {
-      deselect();
+      if (small() && !journey && sheet.open) sheet.hide();
+      else deselect();
     } else if (e.key === '0' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !$<HTMLDialogElement>('about').open) {
       e.preventDefault();
       $('reset').click();
@@ -1298,7 +1417,7 @@ function start() {
   };
   zoomButton('zoom-in', 1.5);
   zoomButton('zoom-out', 1 / 1.5);
-  $('reset').addEventListener('click', () => (journey ? player.refit() : flat() ? plate.reset() : atlas.reset()));
+  $('reset').addEventListener('click', () => { aimed = false; syncInsets(); return journey ? player.refit() : flat() ? plate.reset() : atlas.reset(); });
   for (const id of ['about-open', 'about-open-narrow']) {
     $(id).addEventListener('click', () => $<HTMLDialogElement>('about').showModal());
   }
@@ -1314,6 +1433,7 @@ function start() {
   void catalogue.then((list) => { $('credit-deep').hidden = list.length === 0; });
   void journeyList.then((list) => { $('credit-journeys').hidden = list.length === 0; });
 
+  syncInsets();
   const first = readRoute();
   void openBody(first.body, first);
 

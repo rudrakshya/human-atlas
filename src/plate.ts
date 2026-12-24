@@ -251,11 +251,25 @@ export class Plate {
 
   // ---------- moving and zooming ----------
 
+  /** Pixels at the edges that panels cover on a small screen; null on a large one. */
+  private inset: { left: number; top: number; right: number; bottom: number } | null = null;
+
+  /** Tells the drawing how much of a small screen is covered. It is fitted again unless the user has moved it. */
+  setInsets(inset: { left: number; top: number; right: number; bottom: number } | null) {
+    const same = JSON.stringify(inset) === JSON.stringify(this.inset);
+    const untouched = this.now && this.home.k === this.k && this.home.x === this.x && this.home.y === this.y;
+    this.inset = inset;
+    if (!same && untouched) this.reset();
+  }
+
+  /** Where the last fit put the drawing. */
+  private home = { x: 0, y: 0, k: 0 };
+
   /** The part of the host the drawing should sit in, clear of the panels. */
   private room() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
-    const wide = w > 820;
-    const left = wide ? 322 : 12, right = wide ? 40 : 12, top = wide ? 92 : 124, bottom = wide ? 76 : 72;
+    const i = this.inset;
+    const [left, right, top, bottom] = i ? [i.left + 12, i.right + 12, i.top + 12, i.bottom + 12] : [322, 40, 92, 76];
     return { left, top, width: Math.max(w - left - right, 80), height: Math.max(h - top - bottom, 80) };
   }
 
@@ -270,6 +284,7 @@ export class Plate {
     this.x = room.left + (room.width - w * this.k) / 2;
     this.y = room.top + (room.height - h * this.k) / 2;
     this.place(true);
+    this.home = { x: this.x, y: this.y, k: this.k };
   }
 
   zoom(factor: number) {

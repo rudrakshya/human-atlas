@@ -116,6 +116,9 @@ interface Scope {
   spot: Set<string> | null;
 }
 
+/** Pixels at each edge of the canvas that panels cover. */
+export interface Insets { left: number; top: number; right: number; bottom: number }
+
 export interface AtlasEvents {
   /** Pointer is over a part (or left it). x and y are viewport pixels. */
   hover(part: PartInfo | null, x: number, y: number): void;
@@ -257,7 +260,10 @@ export class Atlas {
   private dragging = false;
   private pendingHover: { x: number; y: number } | null = null;
   /** Pixels at the edges of the canvas that panels cover. */
-  private inset = { left: 0, top: 0, bottom: 0 };
+  private inset: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** How far the middle of the picture is moved to clear the panels, on its way to where `inset` puts it. */
+  private shift = { x: 0, y: 0 };
+  private drawn = false;
 
   private scrolls = new ScrollReader();
   /** A zoom still on its way: how much is left, and the point that stays still on screen. */
@@ -270,7 +276,7 @@ export class Atlas {
   /** Fingers on the canvas, and whether more than one has been down since the first. */
   private touches = new Set<number>();
   private several = false;
-  private lastTap = { x: 0, y: 0, at: -Infinity };
+  private lastTap: { x: number; y: number; at: number; hit: THREE.Vector3 | null } = { x: 0, y: 0, at: -Infinity, hit: null };
   private steppedAt = 0;
   /** How much of full sharpness this device can draw while moving: 1, or less once frames have been slow. */
   private brisk = 1;
@@ -842,8 +848,8 @@ export class Atlas {
     const free = (h - this.inset.top - this.inset.bottom) / h;
     // With nothing in the way the body leaves room above for the title bar.
     if (free === 1) target.y += size.y * 0.02;
-    const fitHeight = (size.y * (free === 1 ? 0.62 : 0.53)) / (Math.tan(half) * free);
-    const fitWidth = (size.x * 0.6) / (Math.tan(half) * aspect * ((w - this.inset.left) / w));
+    const fitHeight = (size.y * (free === 1 ? 0.62 : 0.56)) / (Math.tan(half) * free);
+    const fitWidth = (size.x * 0.6) / (Math.tan(half) * aspect * ((w - this.inset.left - this.inset.right) / w));
     return { target, distance: Math.max(fitHeight, fitWidth), dir: FRONT };
   }
 
@@ -851,7 +857,7 @@ export class Atlas {
   private freeTangents(): [number, number] {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    return [(tan * Math.max(w - this.inset.left, 60)) / h, (tan * Math.max(h - this.inset.top - this.inset.bottom, 60)) / h];
+    return [(tan * Math.max(w - this.inset.left - this.inset.right, 60)) / h, (tan * Math.max(h - this.inset.top - this.inset.bottom, 60)) / h];
   }
 
   private jumpHome() {
@@ -864,6 +870,8 @@ export class Atlas {
 
   private flyTo(target: THREE.Vector3, distance: number) {
     this.settled();
+    // Only the user asks for these flights, so where they end is the user's own view.
+    this.steered = true;
     const fromD = this.camera.position.distanceTo(this.controls.target);
     if (reducedMotion.matches) {
       const dir = this.camera.position.clone().sub(this.controls.target).normalize();
@@ -884,7 +892,7 @@ export class Atlas {
     const scale = mesh.matrixWorld.getMaxScaleOnAxis();
     const centre = this.centre(mesh, new THREE.Vector3());
     const radius = Math.max(s.radius * scale, 0.006);
-    const half = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const half = Math.atan(Math.min(...this.freeTangents()));
     this.flyTo(centre, Math.min((radius / Math.sin(half)) * 1.9, this.home().distance));
   }
 
@@ -922,13 +930,16 @@ export class Atlas {
 
   /**
    * Tells the camera that panels cover part of the canvas, so that what it
-   * looks at sits in the middle of the part left free.
+   * looks at sits in the middle of the part left free. Returns whether that changed.
    */
-  setInsets(left: number, bottom: number, top = 0) {
+  setInsets(next: Insets): boolean {
     const old = this.inset;
-    if (left === old.left && bottom === old.bottom && top === old.top) return;
-    this.inset = { left, top, bottom };
-    this.resize();
+    if (next.left === old.left && next.right === old.right && next.bottom === old.bottom && next.top === old.top) return false;
+    this.inset = { ...next };
+    // The first time, and without motion, the view is simply there; otherwise it slides over.
+    if (reducedMotion.matches || !this.drawn) this.shift = { x: (next.left - next.right) / 2, y: (next.top - next.bottom) / 2 };
+    this.dirty = true;
+    return true;
   }
 
   /** Whether the user has moved the view since the app last placed it. */
@@ -1158,10 +1169,14 @@ export class Atlas {
     if (!wasClick) return;
     const now = performance.now(), last = this.lastTap;
     const twice = now - last.at < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
-    this.lastTap = { x: e.clientX, y: e.clientY, at: twice ? -Infinity : now };
+    // The first click of the two has already selected the part, and may have moved the view to show it.
+    if (twice) {
+      this.lastTap.at = -Infinity;
+      if (last.hit) this.approach(last.hit);
+      return;
+    }
     const hit = this.pick(e.clientX, e.clientY);
-    // The first click of the two has already selected the part.
-    if (twice) { if (hit) this.approach(hit.point); return; }
+    this.lastTap = { x: e.clientX, y: e.clientY, at: now, hit: hit?.point ?? null };
     this.select(hit?.part.info.id ?? null, hit?.point);
   }
 
@@ -1215,11 +1230,46 @@ export class Atlas {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    const { left, top, bottom } = this.inset;
-    if (left || top || bottom) this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h);
+    this.offset();
+    this.dirty = true;
+  }
+
+  /** Points the camera so that what it looks at sits `shift` away from the middle of the canvas. */
+  private offset() {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    const { x, y } = this.shift;
+    if (x || y) this.camera.setViewOffset(w, h, -x, -y, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+  }
+
+  private slideOver(seconds: number) {
+    const goal = { x: (this.inset.left - this.inset.right) / 2, y: (this.inset.top - this.inset.bottom) / 2 };
+    const dx = goal.x - this.shift.x, dy = goal.y - this.shift.y;
+    if (!dx && !dy) return;
+    const k = Math.hypot(dx, dy) < 0.5 ? 1 : ease(seconds, 0.07);
+    this.shift = k === 1 ? goal : { x: this.shift.x + dx * k, y: this.shift.y + dy * k };
+    this.offset();
     this.dirty = true;
+    this.movedAt = performance.now();
+  }
+
+  /** Moves the view just enough to bring the selected point out from under a panel. */
+  reveal(covered: Insets) {
+    if (!this.selected || this.tween || this.glide) return;
+    const at = this.anchorOnScreen();
+    const r = this.canvas.getBoundingClientRect();
+    if (!at) return;
+    const edge = 36;
+    const into = (v: number, lo: number, hi: number) => (lo > hi ? 0 : v < lo ? v - lo : v > hi ? v - hi : 0);
+    const dx = into(at.x, r.left + covered.left + edge, r.right - covered.right - edge);
+    const dy = into(at.y, r.top + covered.top + edge, r.bottom - covered.bottom - edge);
+    if (!dx && !dy) return;
+    const per = this.unitsPerPixel(this.anchor);
+    const target = this.controls.target.clone()
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0), dx * per)
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1), -dy * per);
+    this.flyTo(target, this.camera.position.distanceTo(this.controls.target));
   }
 
   /** Uses a moment when the view is still to prepare shapes for `pick`. */
@@ -1261,6 +1311,7 @@ export class Atlas {
     const seconds = Math.min((now - this.steppedAt) / 1000, 0.1);
     this.steppedAt = now;
     this.pace(now, seconds);
+    this.slideOver(seconds);
 
     // What is under the pointer is only looked up once the view is still.
     if (this.pendingHover && now - this.movedAt > 90) {
@@ -1296,7 +1347,7 @@ export class Atlas {
       this.dirty = true;
       this.movedAt = now;
     }
-    if (this.steered) this.keepInView();
+    if (this.steered && !this.tween) this.keepInView();
 
     if (this.controls.update()) this.dirty = true;
     if (this.onTick?.(now)) this.dirty = true;
@@ -1305,6 +1356,7 @@ export class Atlas {
       return;
     }
     this.dirty = false;
+    this.drawn = true;
     this.renderer.render(this.scene, this.camera);
     if (this.overlay.children.length) {
       // Drawn after the model with a fresh depth, so it shows through whatever holds it.

@@ -43,9 +43,9 @@ const hintFor = (view: 'body' | 'journey' | 'organ' | DeepKind): string => {
   const t = touch.matches;
   const tap = t ? 'Tap' : 'Click';
   switch (view) {
-    case 'body': return t ? 'Drag to turn. Pinch to zoom. Tap a part to name it.' : 'Drag to turn the body. Scroll or pinch to zoom. Click a part to name it.';
+    case 'body': return t ? 'Drag to turn. Pinch to zoom. Move with two fingers. Tap a part to name it.' : 'Drag to turn. Slide two fingers or right-drag to move. Pinch or use the wheel to zoom. Click a part to name it.';
     case 'journey': return `Press Next to go on. Drag to turn the body. ${tap} a lit part to name it.`;
-    case 'tissue': return t ? 'Drag to move. Pinch to zoom. Tap a cell to name its type.' : 'Drag to move the drawing. Scroll or pinch to zoom. Click a cell to name its type.';
+    case 'tissue': return t ? 'Drag to move. Pinch to zoom. Tap a cell to name its type.' : 'Drag or slide two fingers to move the drawing. Pinch or use the wheel to zoom. Click a cell to name its type.';
     case 'molecule': return `Drag to turn it. ${tap} a chain to name it. “Backbone” shows how each chain is folded.`;
     default: return `Drag to turn it. ${tap} a part to name it. Use “Cut away” to look inside.`;
   }

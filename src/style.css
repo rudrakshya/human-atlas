@@ -544,7 +544,8 @@ button.icon {
 }
 #foot > * { pointer-events: auto; }
 
-#status { font-size: 13.5px; color: var(--mist); min-height: 1.45em; margin-right: auto; }
+/* Two short lines, so that it ends before the feet of the body. */
+#status { max-width: 365px; font-size: 13.5px; color: var(--mist); min-height: 1.45em; margin-right: auto; text-wrap: balance; }
 
 /* A ruler that keeps a round length as the camera moves. */
 #scale { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; }
@@ -672,7 +673,7 @@ dialog#about button { height: 36px; padding: 0 18px; background: var(--ink); col
     background: var(--drape-deep); border-top: 1px solid var(--rule); pointer-events: auto;
   }
   #view { margin-left: auto; padding: 0; background: none; border: 0; }
-  #status { position: absolute; left: 14px; right: 14px; bottom: calc(100% + 10px); text-align: center; text-wrap: balance; }
+  #status { max-width: none; position: absolute; left: 14px; right: 14px; bottom: calc(100% + 10px); text-align: center; text-wrap: balance; }
   #stage[data-view='plate'] #status { width: fit-content; margin: 0 auto; }
 
   .grip { display: block; }

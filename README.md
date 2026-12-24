@@ -15,7 +15,7 @@ and More detail. A journey can play by itself, be read aloud in the browser's
 own voice, open a tissue, cell or molecule and come back, and it ends with four
 questions.
 
-**Open it: <https://rudrakshya.github.io/human-atlas/>**
+**Open it: <https://atlas.rudrakshyabarman.com/>**
 
 ## Run it
 

@@ -25,7 +25,7 @@ const BODIES = {
   male: { present: () => existsSync(join(RAW, 'obj')), source: male },
 };
 
-// Journeys need a mouth, a food pipe and a stomach, which only the male body has.
+// Journeys need a food pipe and a stomach, which only the male body has.
 const JOURNEYS = { male: [eating, breathing, blood] };
 
 // The female sources are optional: they are only loaded if their data is there.

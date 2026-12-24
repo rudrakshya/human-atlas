@@ -118,6 +118,15 @@ those 93 parts come from release 3.0.
 1. Download
    <https://cdn.humanatlas.io/digital-objects/ref-organ/united-female/v1.5/assets/3d-vh-f-united.glb>
    (211 MB) into `data/raw/hra/`.
+   Then download the parts HuBMAP published later into `data/raw/hra/extra/`,
+   from `https://cdn.humanatlas.io/digital-objects/ref-organ/`:
+   `mouth-female/v1.0/assets/3d-vh-f-mouth.glb`,
+   `intervertebral-disk-female/v1.0/assets/3d-vh-f-intervertebral-disk.glb`,
+   `omentum-female/v1.0/assets/3d-vh-f-omentum.glb`,
+   `palatine-tonsil-female-left/v1.2/assets/3d-vh-f-palatine-tonsil-l.glb` and
+   `palatine-tonsil-female-right/v1.2/assets/3d-vh-f-palatine-tonsil-r.glb`
+   (160 MB in all). HuBMAP's newer united files (v1.10) hold these parts too,
+   but drop the lower hip bones, so v1.5 stays the base.
 2. Optional, for the skull, ribs, arm and foot bones: from the Hugging Face
    dataset `BoneHub/visible-human-3d-models`, download the folders under
    `visible_human_3d_models/CT/Mesh/02_Female/` into `data/raw/bonehub/`
@@ -174,8 +183,8 @@ published equation.
 - Molecules are single measured structures. Rhodopsin is from a cow, because no
   human structure was used; collagen and DNA are short lab-made pieces. Each
   view says which.
-- Journeys play on the male body only: the female body has no mouth, food pipe
-  or stomach. Starting one from the female body switches bodies and says so.
+- Journeys play on the male body only: the female body has no food pipe or
+  stomach. Starting one from the female body switches bodies and says so.
 - In a journey the shapes are the model's, but the movement is drawn, not
   recorded: how far and how each organ moves is an illustration of what the
   sources describe. Heart valves and ribs do not move. Digestion is played in
@@ -237,7 +246,8 @@ BodyParts3D, © The Database Center for Life Science licensed under CC
 Attribution 4.0 International. Meshes were simplified, merged and re-oriented.
 
 HuBMAP Human Reference Atlas, 3D Reference Object Library, Visible Human Female
-United v1.5, CC BY 4.0, built from the U.S. National Library of Medicine's
+United v1.5, with the later single-organ files for the mouth, the discs of the
+spine, the greater omentum and the palatine tonsils, CC BY 4.0, built from the U.S. National Library of Medicine's
 Visible Human Project. Brain regions follow the Allen Human Reference Atlas.
 Meshes were simplified, renamed from their file names and regrouped.
 

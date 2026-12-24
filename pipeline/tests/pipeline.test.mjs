@@ -59,6 +59,11 @@ test('HuBMAP node names become readable names', () => {
   assert.equal(cleanName('VH_F_jejenum'), 'Jejunum');
   assert.equal(cleanName('VH_F_right_optic_nerve'), 'Right optic nerve');
   assert.equal(cleanName('VH_F_gallbladder_'), 'Gallbladder');
+  assert.equal(cleanName('VH_F_ginviva_of_upper_jaw'), 'Gingiva of upper jaw');
+  assert.equal(cleanName('VH_F_set_of_lower_jaw_teeth'), 'Teeth of lower jaw');
+  assert.equal(cleanName('VH_F_omentum'), 'Greater omentum');
+  assert.equal(cleanName('VH_F_intervertebral_disk_of_axis'), 'Intervertebral disk of axis');
+  assert.equal(cleanName('VH_F_parotid_gland_L'), 'Left parotid gland');
 });
 
 test('leg set file names give side, kind and name', () => {

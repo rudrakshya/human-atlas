@@ -125,6 +125,16 @@ export const ORGANS = {
       ],
     },
     {
+      id: 'mouth', title: 'Mouth', roots: ['vh_f_mouth', 'vh_f_palatine_tonsil_l', 'vh_f_palatine_tonsil_r'],
+      groups: [
+        ['Teeth and gums', n(/teeth|gingiva/)],
+        ['Tongue', n(/tongue|papillae/)],
+        ['Palate, lips and cheeks', n(/palate|frenulum|buccal|mouth floor/)],
+        ['Salivary glands', n(/gland/)],
+        ['Tonsils', n(/tonsil/)],
+      ],
+    },
+    {
       id: 'lungs', title: 'Lungs', roots: ['vh_f_lungs', 'vh_f_tracheobronchial_tree'],
       groups: [
         ['Lung segments', n(/segment|segm/)],

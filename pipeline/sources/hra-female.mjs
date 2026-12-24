@@ -3,7 +3,7 @@
 // metres with y up, +x the body's left and +z forwards, centred on the origin.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readGlb, weld, toneOf } from '../lib/mesh.mjs';
+import { readGlb, weld, simplify, toneOf } from '../lib/mesh.mjs';
 
 const SOURCE = 'HuBMAP Human Reference Atlas, 3D Reference Object Library, Visible Human Female United v1.5 (brain regions from the Allen Human Reference Atlas), CC BY 4.0. Meshes simplified, renamed and regrouped.';
 const BONE_SOURCE = 'Skull, rib, arm and foot bones from BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026), CC BY 4.0, placed by fitting its spine on the HuBMAP spine.';
@@ -18,6 +18,23 @@ export const meta = {
 };
 
 const REF = 'HuBMAP Human Reference Atlas, Visible Human Female';
+
+// Parts HuBMAP published after the united file used here (v1.5). Its later
+// united files drop the ischium and pubis, so v1.5 stays the base and these
+// come from their own files, which sit in the same place in space. `system`
+// says where they go; `under` is the trail shown above the part's own.
+const EXTRAS = [
+  { file: '3d-vh-f-mouth.glb', system: 'digestive', under: 'Mouth' },
+  { file: '3d-vh-f-intervertebral-disk.glb', system: 'connective', under: 'Vertebral column' },
+  // Lies in front of the intestines, so it goes with the tissues that are off at first.
+  { file: '3d-vh-f-omentum.glb', system: 'connective', under: 'Abdomen', tone: 'fat' },
+  // These two replace the tonsils of the united file, which sat 25 mm too far forward.
+  { file: '3d-vh-f-palatine-tonsil-l.glb', system: 'lymphatic' },
+  { file: '3d-vh-f-palatine-tonsil-r.glb', system: 'lymphatic' },
+];
+const EXTRA_REF = 'HuBMAP Human Reference Atlas, Visible Human Female, single-organ files';
+// Some of these are far denser than a screen can show (the lower gum alone has 739,000 triangles).
+const EXTRA_MAX = 24000;
 
 // Second-level group in the file -> body system here.
 const GROUP_SYSTEM = {
@@ -47,7 +64,8 @@ const SKIP_NODE = /(condyle_of|_condyle_|enthesis|perichondular_surface|trochlea
 const TYPOS = [
   [/jejenum/g, 'jejunum'], [/ucinate/g, 'uncinate'], [/fibria/g, 'fimbria'], [/epiglotic/g, 'epiglottic'],
   [/opthalmic/g, 'ophthalmic'], [/heptopancreatic/g, 'hepatopancreatic'], [/segmennt/g, 'segment'], [/segm$/g, 'segment'],
-  [/caecum/g, 'cecum'], [/corneo scleral/g, 'corneoscleral'], [/^ileum terminal$/, 'terminal ileum'],
+  [/caecum/g, 'cecum'], [/ginviva/g, 'gingiva'],
+  [/^set of (upper|lower) jaw teeth$/, 'teeth of $1 jaw'], [/^omentum$/, 'greater omentum'], [/corneo scleral/g, 'corneoscleral'], [/^ileum terminal$/, 'terminal ileum'],
   [/^duodenum (superior|descending|horizontal|ascending)$/, '$1 part of duodenum'],
   [/^(.*) (compact|spongy) bone$/, '$1, $2 bone'], [/^lungs$/, 'lung'], [/^eyes$/, 'eye'],
   [/^r lung (\w+) lobe$/, '$1 lobe of right lung'], [/^l lung (\w+) lobe$/, '$1 lobe of left lung'],
@@ -86,13 +104,13 @@ function systemOf(path, name) {
 }
 
 export async function load(rawDir) {
-  const doc = await readGlb(join(rawDir, 'hra', '3d-vh-f-united.glb'));
-  const scene = doc.getRoot().listScenes()[0];
+  const open = async (...path) => (await readGlb(join(rawDir, 'hra', ...path))).getRoot().listScenes()[0].listChildren();
   const records = [];
   const names = new Map();
 
   // `path` holds the tags (lower-case node names); `trail` the readable names.
-  const walk = (node, path, trail) => {
+  // `extra` is set for the parts that come from files of their own.
+  const walk = (node, path, trail, extra) => {
     const raw = node.getName();
     const here = [...path, raw.toLowerCase()];
     if (SKIP_GROUP.test(raw.toLowerCase())) return;
@@ -110,35 +128,48 @@ export async function load(rawDir) {
         }
         const idx = prim.getIndices();
         const indices = idx ? Uint32Array.from(idx.getArray()) : Uint32Array.from({ length: src.length / 3 }, (_, i) => i);
-        return weld(positions, indices);
+        const geo = weld(positions, indices);
+        const count = indices.length / 3;
+        return extra && count > EXTRA_MAX ? simplify(geo, { keep: EXTRA_MAX, ratio: EXTRA_MAX / count }) : geo;
       });
+      if (extra) {
+        // Replaces a part of the same id, rather than standing beside it.
+        const old = records.findIndex((r) => r.id === raw);
+        if (old >= 0) { names.delete(records[old].name); records.splice(old, 1); }
+      }
       let name = cleanName(raw);
       const seen = names.get(name) ?? 0;
       names.set(name, seen + 1);
       if (seen) name = `${name} (${seen + 1})`;
-      const system = systemOf(here, name);
+      const system = extra?.system ?? systemOf(here, name);
       const inBreast = here.includes('vh_f_mammary_gland');
       if (inBreast && /\bfat$/.test(name)) name = name.replace(/fat$/, 'breast fat');
       // The first two levels are the body and the system; the rest place the part.
-      const where = trail.slice(2);
+      const where = extra ? [...(extra.under ? [extra.under] : []), ...trail.filter((t) => t !== extra.under)] : trail.slice(2);
       records.push({
         id: raw,
         name,
         system,
         // Breast tissue sits under Skin, as in the source, and is drawn in the Breast view.
-        tone: inBreast
+        tone: extra?.tone ?? (inBreast
           ? (/fat/.test(name) ? 'fat' : /ligament/.test(name) ? 'tendon' : 'reproductive')
-          : system === 'urinary' || system === 'nervous' ? toneOf(system, name) : toneOf(system, [...where, name].join(' ')),
+          : system === 'urinary' || system === 'nervous' ? toneOf(system, name) : toneOf(system, [...where, name].join(' '))),
         trail: where,
         tags: new Set(here),
         geos,
-        ref: REF,
+        ref: extra ? EXTRA_REF : REF,
       });
     }
     const next = [...trail, cleanName(raw)];
-    for (const child of node.listChildren()) walk(child, here, next);
+    for (const child of node.listChildren()) walk(child, here, next, extra);
   };
-  for (const root of scene.listChildren()) walk(root, [], []);
+  for (const root of await open('3d-vh-f-united.glb')) walk(root, [], []);
+  let extras = 0;
+  for (const extra of EXTRAS) {
+    if (!existsSync(join(rawDir, 'hra', 'extra', extra.file))) { console.log(`  female: no data/raw/hra/extra/${extra.file}, so that part is left out`); continue; }
+    for (const root of await open('extra', extra.file)) walk(root, [], [], extra);
+    extras++;
+  }
 
   // Stand the body on the floor, as the male body does.
   const skin = records.find((r) => r.id === 'VH_F_skin');

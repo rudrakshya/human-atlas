@@ -27,7 +27,7 @@ const BODIES = ['male', 'female'];
 // Systems drawn on arrival. Muscles and connective tissue cover everything
 // else, so they wait until asked for.
 const OPEN_AT_START = ['skeletal', 'cardiovascular', 'nervous', 'respiratory', 'digestive', 'urinary', 'reproductive', 'endocrine', 'lymphatic', 'sensory', 'integumentary'];
-/** Journeys need a mouth, a food pipe and a stomach, which only this body has. */
+/** Journeys need a food pipe and a stomach, which only this body has. */
 const JOURNEY_BODY = 'male';
 
 /** A phone held sideways: panels stand beside the model. The same rule is in style.css. */

@@ -10,6 +10,8 @@ export const ORGAN_TEXT: Record<string, string> = {
     'The heart is a muscular pump about the size of a fist, set slightly left of centre in the chest. Its right side sends blood to the lungs to pick up oxygen; its left side sends that blood to the rest of the body. Four valves keep the flow going one way, and the coronary arteries on its surface feed the heart muscle itself.',
   brain:
     'The brain weighs about 1.3 kilograms and holds roughly 86 billion nerve cells. The folded outer layer, the cortex, handles thought, movement, sensation and language. Beneath it sit clusters of nerve cells that relay signals and shape movement, memory and emotion. The cerebellum at the back coordinates movement, and the brainstem keeps breathing and heartbeat going.',
+  mouth:
+    'The mouth is where digestion starts. Teeth break food up, the tongue moves it about and carries many of the taste buds, and the palate forms the roof that divides the mouth from the nose. Three pairs of large salivary glands wet the food: one in front of each ear, one under each side of the jaw and one under the tongue. The lips and cheeks are drawn as one lining, so use “Cut away” to see the teeth and tongue behind it.',
   lungs:
     'The lungs fill most of the chest on either side of the heart. Air comes down the windpipe, which splits again and again into smaller airways ending in tiny air sacs. There oxygen passes into the blood and carbon dioxide passes out. The right lung has three lobes and the left has two, leaving room for the heart.',
   liver:
@@ -171,6 +173,17 @@ const NOTES: [RegExp, string][] = [
   [/inferior rectus/, 'The inferior rectus muscle turns the eye downwards.'],
   [/levator palpebrae/, 'The levator palpebrae muscle lifts the upper eyelid.'],
 
+  // mouth
+  [/parotid/, 'The parotid glands are the largest salivary glands. One lies in front of each ear and drains into the cheek.'],
+  [/submandibular gland/, 'The submandibular glands lie under each side of the lower jaw and send saliva to the floor of the mouth.'],
+  [/sublingual gland/, 'The sublingual glands lie under the tongue. They are the smallest of the three large pairs of salivary glands.'],
+  [/fungiform|circumvallate/, 'Papillae are the small bumps on the tongue. Many of them, these included, carry taste buds.'],
+  [/^(dorsal |ventral |posterior part of )?tongue$/, 'The tongue is a muscle covered in a rough lining. It moves food, shapes speech and carries many of the taste buds.'],
+  [/gingiva/, 'The gingiva, or gum, is the firm tissue that covers the jaw around the base of the teeth.'],
+  [/hard palate/, 'The hard palate is the bony front part of the roof of the mouth. It divides the mouth from the nose.'],
+  [/soft palate/, 'The soft palate is the movable back part of the roof of the mouth. It rises when you swallow, so that food does not go up into the nose.'],
+  [/buccal mucosa/, 'This is the lining of the cheeks, drawn here in one piece with the lips.'],
+  [/greater omentum/, 'The greater omentum is an apron of fatty tissue that hangs in front of the intestines.'],
   // skull and teeth
   [/mandible/, 'The mandible is the lower jaw, the only skull bone that moves. It holds the lower teeth.'],
   [/maxilla/, 'The maxilla is the upper jaw. It holds the upper teeth and forms part of the eye socket, the nose and the roof of the mouth.'],
@@ -190,6 +203,7 @@ const NOTES: [RegExp, string][] = [
   [/molar/, 'Molars are the broad back teeth, used for grinding food.'],
 
   // spine and chest
+  [/nucleus pulposus/, 'The nucleus pulposus is the soft, jelly-like centre of a disc. The tough outer ring holds it in.'],
   [/intervertebral dis[ck]/, 'An intervertebral disc is a pad of cartilage with a soft centre. It sits between two vertebrae, absorbs shock and lets the spine bend.'],
   [/^atlas$|\(atlas\)|first cervical vertebra/, 'The atlas is the first neck vertebra. The skull rests on it, and nodding happens at the joint between them.'],
   [/^axis$|\(axis\)|second cervical vertebra/, 'The axis is the second neck vertebra. A peg on it lets the atlas, and the head, turn from side to side.'],

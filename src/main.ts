@@ -1264,7 +1264,10 @@ function start() {
       q.focus();
     } else if (e.key === 'Escape' && !typing && !$<HTMLDialogElement>('about').open) {
       deselect();
-    } else if (journey && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !$<HTMLDialogElement>('about').open) {
+    } else if (e.key === '0' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !$<HTMLDialogElement>('about').open) {
+      e.preventDefault();
+      $('reset').click();
+    } else if (journey && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !$<HTMLDialogElement>('about').open) {
       // Left and right walk through the steps, wherever the keyboard is.
       if (e.target instanceof HTMLElement && e.target.closest('[role="group"], input')) return;
       e.preventDefault();
@@ -1274,8 +1277,27 @@ function start() {
 
   // ---------- view buttons, about ----------
 
-  $('zoom-in').addEventListener('click', () => (flat() ? plate.zoom(1.4) : atlas.zoom(0.7)));
-  $('zoom-out').addEventListener('click', () => (flat() ? plate.zoom(1 / 1.4) : atlas.zoom(1.4)));
+  // One press is a step; holding the button keeps going.
+  const zoomButton = (id: string, closer: number) => {
+    const by = (amount: number) => (flat() ? plate.zoom(amount) : atlas.zoom(1 / amount));
+    const button = $(id);
+    let held = 0, stepped = false;
+    const stop = () => { window.clearTimeout(held); window.clearInterval(held); held = 0; };
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      stop();
+      stepped = false;
+      held = window.setTimeout(() => {
+        stepped = true;
+        held = window.setInterval(() => by(closer ** 0.18), 50);
+      }, 320);
+    });
+    for (const end of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) button.addEventListener(end, stop);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+    button.addEventListener('click', () => { if (!stepped) by(closer); stepped = false; });
+  };
+  zoomButton('zoom-in', 1.5);
+  zoomButton('zoom-out', 1 / 1.5);
   $('reset').addEventListener('click', () => (journey ? player.refit() : flat() ? plate.reset() : atlas.reset()));
   for (const id of ['about-open', 'about-open-narrow']) {
     $(id).addEventListener('click', () => $<HTMLDialogElement>('about').showModal());

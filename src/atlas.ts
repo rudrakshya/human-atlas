@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ScrollReader, ease, fitBox, keepInside, scaleAbout, type Vec } from './gestures';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -249,8 +250,23 @@ export class Atlas {
   private down: { x: number; y: number; t: number } | null = null;
   private dragging = false;
   private pendingHover: { x: number; y: number } | null = null;
-  /** Pixels at the left and bottom of the canvas that a panel covers. */
-  private inset = { left: 0, bottom: 0 };
+  /** Pixels at the edges of the canvas that panels cover. */
+  private inset = { left: 0, top: 0, bottom: 0 };
+
+  private scrolls = new ScrollReader();
+  /** A zoom still on its way: how much is left, and the point that stays still on screen. */
+  private glide: { left: number; anchor: THREE.Vector3; time: number } | null = null;
+  /** Where on screen the current zoom was aimed, so one gesture looks the point up once. */
+  private aim = { x: 0, y: 0, at: -Infinity };
+  private slidAt = -Infinity;
+  /** True once the user has moved the view, until the app next flies it somewhere. */
+  private steered = false;
+  /** Fingers on the canvas, and whether more than one has been down since the first. */
+  private touches = new Set<number>();
+  private several = false;
+  private lastTap = { x: 0, y: 0, at: -Infinity };
+  private steppedAt = 0;
+  private movedAt = -Infinity;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -285,24 +301,36 @@ export class Atlas {
 
     this.loader.setMeshoptDecoder(MeshoptDecoder);
 
+    // Scrolling is read here. This listener comes before the one OrbitControls adds, and stops it.
+    canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.watchSafariPinch();
+
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.09;
+    this.controls.dampingFactor = 0.12;
     this.controls.minDistance = 0.02;
     this.controls.maxDistance = 9;
     this.controls.zoomToCursor = true;
-    this.controls.zoomSpeed = 1.1;
-    this.controls.addEventListener('start', () => { this.tween = null; this.swing = null; });
+    this.controls.zoomSpeed = 1.15;
+    this.controls.addEventListener('start', () => { this.steer(); this.settlePivot(); });
+    // OrbitControls also updates inside its own event handlers, where the draw
+    // loop does not see it, so the next frame is asked for here.
+    this.controls.addEventListener('change', () => { this.dirty = true; this.movedAt = performance.now(); });
 
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
     this.jumpHome();
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        this.touches.add(e.pointerId);
+        if (this.touches.size > 1) this.several = true;
+      }
       this.down = { x: e.clientX, y: e.clientY, t: performance.now() };
     });
     canvas.addEventListener('pointermove', (e) => this.onMove(e));
     canvas.addEventListener('pointerup', (e) => this.onUp(e));
+    canvas.addEventListener('pointercancel', (e) => this.onUp(e));
     canvas.addEventListener('pointerleave', () => this.setHover(null, 0, 0));
     canvas.addEventListener('keydown', (e) => this.onKey(e));
 
@@ -788,19 +816,31 @@ export class Atlas {
     const aspect = this.camera.aspect || 1;
     const half = THREE.MathUtils.degToRad(this.camera.fov / 2);
     if (this.scope) {
-      const sphere = this.scope.box.getBoundingSphere(new THREE.Sphere());
-      const fit = sphere.radius / Math.sin(half);
-      return { target: sphere.center, distance: (fit * 1.18) / Math.min(1, aspect), dir: this.scope.view };
+      const { box, view } = this.scope;
+      const [tanX, tanY] = this.freeTangents();
+      const distance = fitBox(box.min.toArray(), box.max.toArray(), view.toArray(), tanX, tanY) * 1.16;
+      return { target: box.getCenter(new THREE.Vector3()), distance, dir: view };
     }
     const size = this.bodyBox.getSize(new THREE.Vector3());
     const target = this.bodyBox.getCenter(new THREE.Vector3());
-    target.y += size.y * 0.02;
-    const fitHeight = (size.y * 0.62) / Math.tan(half);
-    const fitWidth = (size.x * 0.6) / (Math.tan(half) * aspect);
+    const h = this.canvas.clientHeight || 1, w = this.canvas.clientWidth || 1;
+    const free = (h - this.inset.top - this.inset.bottom) / h;
+    // With nothing in the way the body leaves room above for the title bar.
+    if (free === 1) target.y += size.y * 0.02;
+    const fitHeight = (size.y * (free === 1 ? 0.62 : 0.53)) / (Math.tan(half) * free);
+    const fitWidth = (size.x * 0.6) / (Math.tan(half) * aspect * ((w - this.inset.left) / w));
     return { target, distance: Math.max(fitHeight, fitWidth), dir: FRONT };
   }
 
+  /** The tangents of half the angles spanned by the part of the canvas no panel covers. */
+  private freeTangents(): [number, number] {
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    return [(tan * Math.max(w - this.inset.left, 60)) / h, (tan * Math.max(h - this.inset.top - this.inset.bottom, 60)) / h];
+  }
+
   private jumpHome() {
+    this.settled();
     const { target, distance, dir } = this.home();
     this.controls.target.copy(target);
     this.camera.position.copy(target).addScaledVector(dir, distance);
@@ -808,6 +848,7 @@ export class Atlas {
   }
 
   private flyTo(target: THREE.Vector3, distance: number) {
+    this.settled();
     const fromD = this.camera.position.distanceTo(this.controls.target);
     if (reducedMotion.matches) {
       const dir = this.camera.position.clone().sub(this.controls.target).normalize();
@@ -846,11 +887,10 @@ export class Atlas {
       box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld));
     }
     if (box.isEmpty()) return;
+    this.settled();
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     // The narrower of the two angles the free part of the canvas spans.
-    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
-    const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const fit = Math.atan(tan * Math.min((h - this.inset.bottom) / h, (w - this.inset.left) / h));
+    const fit = Math.atan(Math.min(...this.freeTangents()));
     const distance = (Math.max(sphere.radius, 0.01) / Math.sin(fit)) * room;
     const dir = from ? new THREE.Vector3().fromArray(from).normalize() : null;
     if (reducedMotion.matches) {
@@ -866,13 +906,19 @@ export class Atlas {
   }
 
   /**
-   * Tells the camera that a panel covers part of the canvas, so that what it
+   * Tells the camera that panels cover part of the canvas, so that what it
    * looks at sits in the middle of the part left free.
    */
-  setInsets(left: number, bottom: number) {
-    if (left === this.inset.left && bottom === this.inset.bottom) return;
-    this.inset = { left, bottom };
+  setInsets(left: number, bottom: number, top = 0) {
+    const old = this.inset;
+    if (left === old.left && bottom === old.bottom && top === old.top) return;
+    this.inset = { left, top, bottom };
     this.resize();
+  }
+
+  /** Whether the user has moved the view since the app last placed it. */
+  get moved() {
+    return this.steered;
   }
 
   /** How many scene units one CSS pixel covers at a point in the scene. */
@@ -893,6 +939,7 @@ export class Atlas {
 
   /** Flies back to the view that fits the specimen, or the whole body, from the front. */
   reset() {
+    this.settled();
     const { target, distance, dir } = this.home();
     if (reducedMotion.matches) {
       this.tween = null;
@@ -904,10 +951,115 @@ export class Atlas {
     this.swing = { from, to: dir };
   }
 
+  /** Zooms about the middle of the view. `factor` is what is left of the distance. */
   zoom(factor: number) {
+    this.steer();
+    this.zoomBy(-Math.log(factor), this.controls.target, 0.07);
+  }
+
+  /** Takes the view over from whatever flight it was on. */
+  private steer() {
+    this.tween = null;
+    this.swing = null;
+    this.steered = true;
+    this.controls.maxDistance = Math.max(this.home().distance * 1.6, this.camera.position.distanceTo(this.controls.target));
+  }
+
+  /** The app is about to place the view itself. */
+  private settled() {
+    this.glide = null;
+    this.steered = false;
+    this.controls.maxDistance = 9;
+  }
+
+  /** Adds to the zoom under way. `anchor` is the point that stays where it is on screen. */
+  private zoomBy(amount: number, anchor: THREE.Vector3, time: number) {
     const d = this.camera.position.distanceTo(this.controls.target);
-    const next = THREE.MathUtils.clamp(d * factor, this.controls.minDistance, this.controls.maxDistance);
-    this.flyTo(this.controls.target.clone(), next);
+    const { minDistance, maxDistance } = this.controls;
+    const left = (this.glide?.left ?? 0) + amount;
+    this.glide = {
+      left: THREE.MathUtils.clamp(left, Math.log(d / maxDistance), Math.log(d / minDistance)),
+      anchor: anchor.clone(),
+      time,
+    };
+  }
+
+  /** Zooms on what lies under a place on screen. */
+  private zoomAt(amount: number, x: number, y: number, time: number) {
+    const now = performance.now();
+    this.steer();
+    const same = now - this.aim.at < 250 && Math.hypot(x - this.aim.x, y - this.aim.y) < 6;
+    const anchor = same && this.glide ? this.glide.anchor : this.pointUnder(x, y);
+    this.aim = { x, y, at: now };
+    this.zoomBy(amount, anchor, time);
+  }
+
+  /** The point of the model under a place on screen, or, off the model, level with what the camera turns about. */
+  private pointUnder(x: number, y: number): THREE.Vector3 {
+    const hit = this.pick(x, y);
+    if (hit) return hit.point;
+    const facing = this.camera.getWorldDirection(new THREE.Vector3());
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(facing, this.controls.target);
+    return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3()) ?? this.controls.target.clone();
+  }
+
+  /** Moves the view by some pixels, as if the model were held under the pointer. */
+  private slide(dx: number, dy: number) {
+    const now = performance.now();
+    this.steer();
+    if (now - this.slidAt > 200) this.settlePivot();
+    this.slidAt = now;
+    const per = this.unitsPerPixel(this.controls.target);
+    const move = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).multiplyScalar(dx * per)
+      .addScaledVector(new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1), -dy * per);
+    this.camera.position.add(move);
+    this.controls.target.add(move);
+    this.dirty = true;
+    this.movedAt = now;
+  }
+
+  /**
+   * Puts the point the camera turns about on what is in the middle of the
+   * view, without moving the picture. Far out that is level with the middle of
+   * the model; close in it is the surface being looked at.
+   */
+  private settlePivot() {
+    const eye = this.camera.position, target = this.controls.target;
+    const along = target.clone().sub(eye);
+    const d = along.length();
+    if (d < 1e-6) return;
+    along.divideScalar(d);
+    const home = this.home();
+    let depth = d;
+    if (d > home.distance * 0.5) depth = home.target.clone().sub(eye).dot(along);
+    else {
+      this.raycaster.set(eye, along);
+      const hit = this.cast();
+      if (hit) depth = hit.point.distanceTo(eye);
+    }
+    if (depth > this.controls.minDistance) target.copy(eye).addScaledVector(along, depth);
+  }
+
+  /** Zooming out again brings the model back to the middle by the time all of it is in view. */
+  private driftHome(d: number, factor: number) {
+    const home = this.home();
+    const near = THREE.MathUtils.clamp((d / home.distance - 0.4) / 0.5, 0, 1);
+    if (!near) return;
+    const back = home.target.clone().sub(this.controls.target).multiplyScalar(Math.min(near * (1 - 1 / factor) * 3, 1));
+    this.controls.target.add(back);
+    this.camera.position.add(back);
+  }
+
+  /** Stops the view from leaving the model behind. */
+  private keepInView() {
+    const box = this.scope?.box ?? this.bodyBox;
+    const target = this.controls.target;
+    const held = keepInside(target.toArray(), box.min.toArray(), box.max.toArray(), 0.05);
+    const back = new THREE.Vector3(...held).sub(target);
+    if (back.lengthSq() < 1e-12) return;
+    target.add(back);
+    this.camera.position.add(back);
+    this.dirty = true;
   }
 
   /** How many metres one CSS pixel covers at the point the camera turns about. */
@@ -918,6 +1070,8 @@ export class Atlas {
   }
 
   private orbit(dx: number, dy: number) {
+    this.steer();
+    this.settlePivot();
     const offset = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(offset);
     sph.theta += dx;
@@ -929,6 +1083,14 @@ export class Atlas {
   // ---------- input ----------
 
   private pick(x: number, y: number): { part: Part; point: THREE.Vector3 } | null {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.cast();
+  }
+
+  /** The first part the raycaster's ray meets. */
+  private cast(): { part: Part; point: THREE.Vector3 } | null {
     if (this.pickablesStale) {
       this.pickables = [];
       for (const p of this.live.values()) {
@@ -937,9 +1099,6 @@ export class Atlas {
       }
       this.pickablesStale = false;
     }
-    const r = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
-    this.raycaster.setFromCamera(ndc, this.camera);
     // A point on the removed side of the cut is not there to be clicked.
     const cutting = this.clip.length > 0;
     const hit = this.raycaster.intersectObjects(this.pickables, false).find((h) => !cutting || this.cutPlane.distanceToPoint(h.point) >= 0);
@@ -972,23 +1131,63 @@ export class Atlas {
   }
 
   private onUp(e: PointerEvent) {
-    const wasClick = this.down && !this.dragging && performance.now() - this.down.t < 600;
+    this.touches.delete(e.pointerId);
+    // Letting go after a pinch is not a tap.
+    const pinched = this.several;
+    if (!this.touches.size) this.several = false;
+    const wasClick = e.type === 'pointerup' && e.button === 0 && !pinched && this.down && !this.dragging && performance.now() - this.down.t < 600;
     this.down = null;
     this.dragging = false;
     this.canvas.classList.remove('dragging');
     if (!wasClick) return;
+    const now = performance.now(), last = this.lastTap;
+    const twice = now - last.at < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
+    this.lastTap = { x: e.clientX, y: e.clientY, at: twice ? -Infinity : now };
     const hit = this.pick(e.clientX, e.clientY);
+    // The first click of the two has already selected the part.
+    if (twice) { if (hit) this.approach(hit.point); return; }
     this.select(hit?.part.info.id ?? null, hit?.point);
   }
 
+  /** Flies closer to a point and turns about it from then on. */
+  private approach(point: THREE.Vector3) {
+    const d = this.camera.position.distanceTo(point);
+    this.flyTo(point.clone(), Math.max(d * 0.4, this.controls.minDistance * 1.5));
+  }
+
+  private onWheel(e: WheelEvent) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const now = performance.now();
+    const asks = this.scrolls.read(e as WheelEvent & { wheelDeltaY?: number }, now);
+    // A wheel moves in jumps, which are smoothed out; fingers are followed closely.
+    if ('zoom' in asks) this.zoomAt(asks.zoom, e.clientX, e.clientY, e.ctrlKey || e.metaKey ? 0.025 : 0.05);
+    else this.slide(asks.dx, asks.dy);
+  }
+
+  /** Safari on a Mac reports a trackpad pinch with events of its own. */
+  private watchSafariPinch() {
+    type Pinch = UIEvent & { scale: number; clientX: number; clientY: number };
+    let scale = 1;
+    const on = (name: string, run: (e: Pinch) => void) =>
+      this.canvas.addEventListener(name, (e) => { e.preventDefault(); if (!this.touches.size) run(e as Pinch); }, { passive: false });
+    on('gesturestart', () => { scale = 1; });
+    on('gesturechange', (e) => {
+      if (!(e.scale > 0)) return;
+      this.zoomAt(Math.log(e.scale / scale) * 1.3, e.clientX, e.clientY, 0.025);
+      scale = e.scale;
+    });
+    on('gestureend', () => {});
+  }
+
   private onKey(e: KeyboardEvent) {
-    const step = 0.12;
-    if (e.key === 'ArrowLeft') this.orbit(-step, 0);
-    else if (e.key === 'ArrowRight') this.orbit(step, 0);
-    else if (e.key === 'ArrowUp') this.orbit(0, -step);
-    else if (e.key === 'ArrowDown') this.orbit(0, step);
-    else if (e.key === '+' || e.key === '=') this.zoom(0.8);
-    else if (e.key === '-') this.zoom(1.25);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const step = 0.12, far = 60;
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (arrow && e.shiftKey) this.slide(arrow[0] * far, arrow[1] * far);
+    else if (arrow) this.orbit(arrow[0] * step, arrow[1] * step);
+    else if (e.key === '+' || e.key === '=') this.zoom(0.75);
+    else if (e.key === '-') this.zoom(1 / 0.75);
     else return;
     e.preventDefault();
   }
@@ -1000,14 +1199,20 @@ export class Atlas {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    if (this.inset.left || this.inset.bottom) this.camera.setViewOffset(w, h, -this.inset.left / 2, this.inset.bottom / 2, w, h);
+    const { left, top, bottom } = this.inset;
+    if (left || top || bottom) this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.dirty = true;
   }
 
   private step() {
-    if (this.pendingHover) {
+    const now = performance.now();
+    const seconds = Math.min((now - this.steppedAt) / 1000, 0.1);
+    this.steppedAt = now;
+
+    // What is under the pointer is only looked up once the view is still.
+    if (this.pendingHover && now - this.movedAt > 90) {
       const { x, y } = this.pendingHover;
       this.pendingHover = null;
       this.setHover(this.pick(x, y)?.part ?? null, x, y);
@@ -1024,11 +1229,27 @@ export class Atlas {
       this.camera.position.copy(this.controls.target).addScaledVector(dir, d);
       if (k >= 1) { this.tween = null; this.swing = null; }
       this.dirty = true;
+      this.movedAt = now;
     }
 
-    const moved = this.controls.update();
-    if (this.onTick?.(performance.now())) this.dirty = true;
-    if (!moved && !this.dirty) return;
+    if (this.glide) {
+      const { left, anchor, time } = this.glide;
+      const part = reducedMotion.matches || Math.abs(left) < 0.004 ? left : left * ease(seconds, time);
+      const d = this.camera.position.distanceTo(this.controls.target);
+      const factor = THREE.MathUtils.clamp(d * Math.exp(-part), this.controls.minDistance, this.controls.maxDistance) / d;
+      const fixed = anchor.toArray() as Vec;
+      this.camera.position.set(...scaleAbout(this.camera.position.toArray(), fixed, factor));
+      this.controls.target.set(...scaleAbout(this.controls.target.toArray(), fixed, factor));
+      if (factor > 1) this.driftHome(d * factor, factor);
+      this.glide = part === left ? null : { left: left - part, anchor, time };
+      this.dirty = true;
+      this.movedAt = now;
+    }
+    if (this.steered) this.keepInView();
+
+    if (this.controls.update()) this.dirty = true;
+    if (this.onTick?.(now)) this.dirty = true;
+    if (!this.dirty) return;
     this.dirty = false;
     this.renderer.render(this.scene, this.camera);
     if (this.overlay.children.length) {

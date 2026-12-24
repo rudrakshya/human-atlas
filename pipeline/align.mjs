@@ -385,3 +385,301 @@ export function fitFrom(like, src, dst, options) {
   const fit = fitSurface(src, denseSurface(dst), startFit(like.R, like.s, surfaceCentroid(src), surfaceCentroid(dst)), options);
   return { fit, gap: gapBetween(applyToGeometry(fit, src), dst) };
 }
+
+/**
+ * How deep a point lies under a closed surface: metres to the nearest skin,
+ * positive inside and negative outside. Values are worked out once per small
+ * box and kept, since a pose search asks about the same places many times.
+ */
+export function depthField(geos, { cell = 0.005, spacing = 0.004, far = 0.06 } = {}) {
+  const inside = insideTester(geos);
+  const grid = pointGrid(denseSurface(mergeAll([].concat(geos)), spacing).positions, 0.01);
+  const known = new Map();
+  const corner = (i, j, k) => {
+    const key = (i + 4096) * 67108864 + (j + 4096) * 8192 + (k + 4096);
+    let v = known.get(key);
+    if (v === undefined) {
+      const d = grid.nearest(i * cell, j * cell, k * cell, Math.ceil(far / 0.01), far).d;
+      v = inside(i * cell, j * cell, k * cell) ? d : -d;
+      known.set(key, v);
+    }
+    return v;
+  };
+  // Blended between the eight corners of the box, so that it changes smoothly.
+  return (x, y, z) => {
+    const i = Math.floor(x / cell), j = Math.floor(y / cell), k = Math.floor(z / cell);
+    const u = x / cell - i, v = y / cell - j, w = z / cell - k;
+    let sum = 0;
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) {
+      const share = (a ? u : 1 - u) * (b ? v : 1 - v) * (c ? w : 1 - w);
+      if (share) sum += share * corner(i + a, j + b, k + c);
+    }
+    return sum;
+  };
+}
+
+const mergeAll = (list) => {
+  if (list.length === 1) return list[0];
+  const positions = [], indices = [];
+  for (const g of list) {
+    const base = positions.length / 3;
+    for (const v of g.positions) positions.push(v);
+    for (const v of g.indices) indices.push(v + base);
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+};
+
+/** The turn about an axis whose length is the angle in radians, as a 3 by 3 matrix. */
+export function turn([a, b, c]) {
+  const angle = Math.hypot(a, b, c);
+  if (angle < 1e-12) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const x = a / angle, y = b / angle, z = c / angle, s = Math.sin(angle), co = Math.cos(angle), v = 1 - co;
+  return [
+    [co + x * x * v, x * y * v - z * s, x * z * v + y * s],
+    [y * x * v + z * s, co + y * y * v, y * z * v - x * s],
+    [z * x * v - y * s, z * y * v + x * s, co + z * z * v],
+  ];
+}
+
+/** A rigid motion (turn, then shift) as a fit that applyToPoint and applyToGeometry understand. */
+const rigid = (R, t) => ({ R, s: 1, t, mirror: false });
+const compose = (outer, inner) => {
+  const R = outer.R.map((row) => [0, 1, 2].map((k) => row[0] * inner.R[0][k] + row[1] * inner.R[1][k] + row[2] * inner.R[2][k]));
+  return rigid(R, applyToPoint(outer, inner.t));
+};
+const about = (pivot, w) => {
+  const R = turn(w);
+  const p = applyToPoint(rigid(R, [0, 0, 0]), pivot);
+  return rigid(R, [pivot[0] - p[0], pivot[1] - p[1], pivot[2] - p[2]]);
+};
+
+/**
+ * Bends a limb at its joints until it lies inside a body. `chain` lists its
+ * rigid pieces from the trunk outwards: { id, points, pivot, limit, parent }.
+ * A piece turns about `pivot` (its joint, in the unposed limb) by at most
+ * `limit` radians and carries every piece that hangs from it. With `axis` it
+ * may only roll about that line, as the radius does around the ulna. Nothing
+ * is stretched. `depth` is a depthField.
+ *
+ * Lying under the skin is not enough to tell an arm from a trunk with room to
+ * spare, so a piece can also have `aims`: [{ point, target }], a place on it
+ * (a fingertip) and where on the body that place belongs, give or take `slack`.
+ * `ties`: [{ point, to }] hold a place on the piece against the same place on
+ * another piece, as ligaments do, with a little give. `clear` is a function
+ * giving how far a point is outside something the piece must not enter.
+ * `across`: a line on the piece that should end up level with the body's front.
+ *
+ * Among poses that are equally good the one that turns the joints least wins.
+ * Returns a rigid motion for each piece.
+ */
+export function poseInside(chain, depth, { room = 0.01, stiff = 0.004, starts = [{}] } = {}) {
+  const index = new Map(chain.map((c, i) => [c.id, i]));
+  const parent = chain.map((c) => (c.parent === undefined ? -1 : index.get(c.parent)));
+  // Each piece has three numbers (a turn), or one (a roll about its axis).
+  const axis = chain.map((c) => c.axis && c.axis.map((v) => v / Math.hypot(...c.axis)));
+  const first = [];
+  let count = 0;
+  for (const c of chain) { first.push(count); count += c.axis ? 1 : 3; }
+  const vector = (w, i) => (axis[i] ? axis[i].map((v) => v * w[first[i]]) : [w[first[i]], w[first[i] + 1], w[first[i] + 2]]);
+  const angle = (w, i) => Math.hypot(...vector(w, i));
+  const motions = (w) => {
+    const out = [];
+    for (let i = 0; i < chain.length; i++) {
+      const own = about(chain[i].pivot, vector(w, i));
+      out.push(parent[i] < 0 ? own : compose(out[parent[i]], own));
+    }
+    return out;
+  };
+  // Everything that is wrong with a pose, in metres; the search makes the sum of squares small.
+  const wrongs = (w) => {
+    const m = motions(w);
+    const out = [];
+    for (let i = 0; i < chain.length; i++) {
+      const c = chain[i];
+      const weight = Math.sqrt(6 / c.points.length);
+      for (const p of c.points) {
+        const [x, y, z] = applyToPoint(m[i], p);
+        out.push(weight * Math.max(0, room - depth(x, y, z)));
+        if (c.clear) out.push(4 * weight * Math.max(0, 0.01 - c.clear(x, y, z)));
+      }
+      for (const { point, target, slack = 0 } of c.aims ?? []) {
+        const q = applyToPoint(m[i], point);
+        const off = Math.hypot(q[0] - target[0], q[1] - target[1], q[2] - target[2]);
+        const keep = off > slack ? (off - slack) / off : 0;
+        for (let k = 0; k < 3; k++) out.push((q[k] - target[k]) * keep);
+      }
+      for (const { point, to, hold = 2 } of c.ties ?? []) {
+        const a = applyToPoint(m[i], point), b = applyToPoint(m[index.get(to)], point);
+        for (let k = 0; k < 3; k++) out.push(hold * (a[k] - b[k]));
+      }
+      if (c.across) out.push(0.06 * (m[i].R[2][0] * c.across[0] + m[i].R[2][1] * c.across[1] + m[i].R[2][2] * c.across[2]));
+      out.push((c.stiff ?? stiff) * angle(w, i), 0.2 * Math.max(0, angle(w, i) - c.limit));
+    }
+    return out;
+  };
+  const cost = (r) => r.reduce((s, v) => s + v * v, 0);
+  // Levenberg and Marquardt's method: small safe steps while far off, bold ones when close.
+  const settle = (w, rounds) => {
+    let r = wrongs(w), best = cost(r), damp = 1e-2;
+    for (let round = 0; round < rounds; round++) {
+      const J = [];
+      for (let k = 0; k < count; k++) {
+        const was = w[k];
+        w[k] = was + 0.01;
+        const q = wrongs(w);
+        w[k] = was;
+        J.push(q.map((v, i) => (v - r[i]) / 0.01));
+      }
+      const A = J.map((a) => J.map((b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }));
+      const g = J.map((a) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * r[i]; return s; });
+      let gained = 0;
+      for (let tries = 0; tries < 8; tries++) {
+        const step = solve(A.map((row, i) => row.map((v, k) => (i === k ? v * (1 + damp) + 1e-9 : v))), g);
+        const next = w.map((v, k) => v - Math.max(-0.5, Math.min(0.5, step[k])));
+        const q = wrongs(next), c = cost(q);
+        if (c < best) { gained = (best - c) / best; w = next; r = q; best = c; damp = Math.max(1e-6, damp / 4); break; }
+        damp *= 5;
+      }
+      if (gained < 1e-5) break;
+    }
+    return { w, best };
+  };
+  const from = (start) => chain.flatMap((c) => start[c.id] ?? (c.axis ? [0] : [0, 0, 0]));
+  const tried = starts.map((s) => settle(from(s), 25)).sort((a, b) => a.best - b.best);
+  const { w } = tried.slice(0, 5).map((t) => settle(t.w, 250)).sort((a, b) => a.best - b.best)[0];
+  const all = motions(w);
+  return new Map(chain.map((c, i) => [c.id, { ...all[i], turned: angle(w, i) }]));
+}
+
+/** Solves A x = b for a small square A, by elimination. */
+function solve(A, b) {
+  const n = b.length;
+  const m = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    [m[c], m[p]] = [m[p], m[c]];
+    if (Math.abs(m[c][c]) < 1e-18) continue;
+    for (let r = c + 1; r < n; r++) {
+      const f = m[r][c] / m[c][c];
+      if (f) for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = m[i][n];
+    for (let k = i + 1; k < n; k++) s -= m[i][k] * x[k];
+    x[i] = Math.abs(m[i][i]) < 1e-18 ? 0 : s / m[i][i];
+  }
+  return x;
+}
+
+/**
+ * How far a point lies outside a rib cage, gaps between the ribs included:
+ * its distance from the upright axis through the chest, less that of the
+ * outermost rib at that height and angle. Negative means inside.
+ */
+export function ribCage(geos) {
+  const all = [].concat(geos).flatMap((g) => Array.from({ length: g.positions.length / 3 }, (_, i) => [g.positions[i * 3], g.positions[i * 3 + 1], g.positions[i * 3 + 2]]));
+  const [cx, , cz] = [0, 1, 2].map((k) => (Math.min(...extent(all, k)) + Math.max(...extent(all, k))) / 2);
+  const TALL = 0.012, TURN = Math.PI / 36;
+  const rim = new Map();
+  for (const [x, y, z] of all) {
+    const r = Math.hypot(x - cx, z - cz), j = Math.round(y / TALL), a = Math.round(Math.atan2(z - cz, x - cx) / TURN);
+    // Each rib counts for the gap above and below it too.
+    for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) {
+      const key = (j + u) * 1000 + ((a + v + 72) % 72);
+      if (!(rim.get(key) >= r)) rim.set(key, r);
+    }
+  }
+  return (x, y, z) => {
+    const r = rim.get(Math.round(y / TALL) * 1000 + ((Math.round(Math.atan2(z - cz, x - cx) / TURN) + 72) % 72));
+    return r === undefined ? Infinity : Math.hypot(x - cx, z - cz) - r;
+  };
+}
+
+const extent = (list, k) => list.reduce(([a, b], p) => [Math.min(a, p[k]), Math.max(b, p[k])], [Infinity, -Infinity]);
+
+/** The direction in which a set of points is most spread out, as a unit vector. */
+export function longAxis(points) {
+  const c = mean(points);
+  let v = [0.6, 0.5, 0.62];
+  for (let r = 0; r < 60; r++) {
+    const w = [0, 0, 0];
+    for (const p of points) {
+      const d = (p[0] - c[0]) * v[0] + (p[1] - c[1]) * v[1] + (p[2] - c[2]) * v[2];
+      for (let k = 0; k < 3; k++) w[k] += d * (p[k] - c[k]);
+    }
+    const n = Math.hypot(...w) || 1;
+    v = w.map((x) => x / n);
+  }
+  return v;
+}
+
+/** Centre and radius of the ball that best fits a set of points, such as the head of the humerus. */
+export function ballThrough(points) {
+  const A = [0, 1, 2, 3].map(() => [0, 0, 0, 0]), b = [0, 0, 0, 0];
+  for (const [x, y, z] of points) {
+    const row = [2 * x, 2 * y, 2 * z, 1], v = x * x + y * y + z * z;
+    for (let i = 0; i < 4; i++) { b[i] += row[i] * v; for (let k = 0; k < 4; k++) A[i][k] += row[i] * row[k]; }
+  }
+  const [x, y, z, w] = solve(A, b);
+  return { centre: [x, y, z], radius: Math.sqrt(w + x * x + y * y + z * z) };
+}
+
+/**
+ * The ends of a closed surface: places farther along it from `from` than
+ * anywhere within `spread` of them. On skin these are fingertips, toes and heels.
+ */
+export function surfaceTips({ positions: p, indices }, from, spread = 0.012) {
+  const n = p.length / 3;
+  const next = Array.from({ length: n }, () => []);
+  for (let i = 0; i < indices.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = indices[i + k], b = indices[i + ((k + 1) % 3)];
+    next[a].push(b); next[b].push(a);
+  }
+  const apart = (a, b) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
+  let source = 0, close = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = Math.hypot(p[i * 3] - from[0], p[i * 3 + 1] - from[1], p[i * 3 + 2] - from[2]);
+    if (d < close) { close = d; source = i; }
+  }
+  // Shortest way along the edges (Dijkstra), with places sorted into 1 mm steps.
+  const far = new Float64Array(n).fill(Infinity);
+  far[source] = 0;
+  const steps = [[source]];
+  for (let s = 0; s < steps.length; s++) for (let at = 0; at < (steps[s]?.length ?? 0); at++) {
+    const v = steps[s][at];
+    if (Math.floor(far[v] * 1000) < s) continue;
+    for (const u of next[v]) {
+      const d = far[v] + apart(v, u);
+      if (d < far[u]) { far[u] = d; (steps[Math.floor(d * 1000)] ??= []).push(u); }
+    }
+  }
+  const tips = [];
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(far[i])) continue;
+    const seen = new Set([i]);
+    const queue = [i];
+    let end = true;
+    for (let q = 0; q < queue.length && end; q++) for (const u of next[queue[q]]) {
+      if (seen.has(u) || apart(u, i) > spread) continue;
+      if (far[u] > far[i]) { end = false; break; }
+      seen.add(u); queue.push(u);
+    }
+    if (end) tips.push({ at: [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], far: far[i] });
+  }
+  return tips.sort((a, b) => b.far - a.far);
+}
+
+/**
+ * Where two bones meet: the middle of the closest patch between them, and the
+ * points of `a` in that patch, so that the joint can be measured again later.
+ */
+export function jointBetween(a, b, share = 0.03) {
+  const grid = pointGrid(denseSurface(b).positions);
+  const near = sample(a.positions, 4000).map((p) => ({ p, ...grid.nearest(p[0], p[1], p[2], 10, 0.1) })).sort((x, y) => x.d - y.d);
+  const patch = near.slice(0, Math.max(12, Math.round(near.length * share)));
+  const middle = [0, 1, 2].map((k) => patch.reduce((s, q) => s + (q.p[k] + grid.positions[q.at < 0 ? k : q.at + k]) / 2, 0) / patch.length);
+  return { middle, patch: patch.map((q) => q.p), gap: patch.reduce((s, q) => s + q.d, 0) / patch.length };
+}

@@ -77,7 +77,9 @@ a trackpad, so sliding on it moves the model; hold Cmd to zoom.
 | `pipeline/build-assets.mjs` | Builds each body into `public/atlas/<body>/` |
 | `pipeline/sources/` | One reader per dataset; each returns named parts with meshes |
 | `pipeline/organs.mjs` | Which parts make up each organ view, and how they are grouped |
-| `pipeline/align.mjs` | Fits one dataset onto another (rotation, scale, shift) |
+| `pipeline/align.mjs` | Fits one dataset onto another (rotation, scale, shift), and bends a limb at its joints to follow a skin |
+| `pipeline/pose-limbs.mjs` | The joints of the female arm and foot, and the checks a posed limb must pass |
+| `pipeline/seat-eyes.mjs` | Moves the female eyes into the scanned skull's sockets |
 | `pipeline/deep.mjs` | Which tissues, cells and molecules exist, how they link, and how each is built |
 | `pipeline/fetch-deep.mjs` | Downloads the raw data for those three levels |
 | `pipeline/journeys/` | One file per journey: its steps, both texts, the source pages each step rests on, questions, which parts light up, where the marker goes and what moves |
@@ -140,7 +142,9 @@ those 93 parts come from release 3.0.
 Both optional sets are scans of the same donor, in the scan's own position.
 The build fits each onto the HuBMAP bones and prints the gap it measured. A
 bone or muscle that ends up more than 5 mm off, or outside the skin, is not
-placed in the body; nor is a skull that the brain does not fit inside.
+placed in the body. Arms and feet are turned at their joints first; a limb is
+left out if less than 95% of it then lies under the skin, if a joint opened by
+more than 5 mm, or if a finger ends more than 3 cm from its fingertip.
 
 **Tissues, cells and molecules**
 
@@ -161,15 +165,30 @@ published equation.
 
 - Male body: no thyroid gland, spinal cord, lymph nodes or nerves beyond the
   head, because the source data has none.
-- Female body: no stomach, and no muscles above the hips. Its arm, hand and
-  foot bones come from a scan in a different pose from the HuBMAP skin, so they
-  are not placed in the body; they open in their own views. So does the skull.
-  It is placed to within about 2 mm by the neck vertebrae, but HuBMAP's brain
-  comes from another donor and was centred in the head, not in this skull: 4%
-  of its surface would lie outside the bone, by up to 6 mm. The build measures
-  this and keeps the skull out of the body while it is more than 1%. The leg
-  muscles were re-posed to follow HuBMAP's straightened legs, which bends them
-  slightly from their scanned shape.
+- Female body: no stomach, no food pipe, and no muscles above the hips.
+- Its arm, hand and foot bones were scanned in another pose from the HuBMAP
+  skin, so the build turns them at their joints until they follow it. Bones are
+  only turned and moved, never bent or stretched. HuBMAP has no such bones to
+  compare with, so the skin is the only guide: 96% and 98% of the arms and 98%
+  and 96% of the feet lie under it. The rest sticks out, mostly a wrist bone
+  and the tips of two or three toes, by up to about 6 mm. No joint opened by
+  more than 3 mm. The set gives each finger as one piece; it was cut at its
+  joints so that curled fingers could be straightened. The fingers still end
+  1 to 2 cm short of the skin's fingertips. The scan cut off the right elbow,
+  so there is a gap of several centimetres there.
+- HuBMAP's brain comes from another donor and was centred in the head, not in
+  this skull. As published, 4% of its surface would lie outside the bone, by up
+  to 6 mm. It was made 3% smaller and moved 4.7 mm (sideways, down and forward).
+  Less than 0.1% of its surface still shows through: a small patch near the top
+  and two under the base beside the neck.
+- HuBMAP's eyes match the face modelled on its skin. This skull's sockets are
+  lower and closer together, and the eyeballs cut about 10 mm into the rim. The
+  build moves them 14 to 15 mm into the sockets, 4 mm clear of bone. The muscles,
+  vessels and nerves behind them were bent slightly to follow; 11 to 15% of the
+  muscles' surface still touches bone. The eyes no longer line up with the
+  eyelids on the skin.
+- The leg muscles were re-posed to follow HuBMAP's straightened legs, which
+  bends them slightly from their scanned shape.
 - Organ views differ between the bodies because the data does: the male body
   has no kidney interior, the female skull is two pieces.
 - Tissue is flat. The plates are HuBMAP's drawings, not scans. Seven of the 27
@@ -252,7 +271,8 @@ Visible Human Project. Brain regions follow the Allen Human Reference Atlas.
 Meshes were simplified, renamed from their file names and regrouped.
 
 Bones, when present: BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026),
-doi:10.57967/hf/10464, CC BY 4.0. Meshes were simplified and aligned.
+doi:10.57967/hf/10464, CC BY 4.0. Meshes were simplified and aligned, and the
+arm, hand and foot bones were turned at their joints.
 
 Leg muscles, when present: 3D Models of the Visible Human Female, Center for
 Orthopaedic Biomechanics, University of Denver, CC BY 4.0. Andreassen and

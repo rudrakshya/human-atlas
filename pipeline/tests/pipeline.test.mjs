@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import { systemFor } from '../classify.mjs';
 import { cleanName, noteFor } from '../sources/hra-female.mjs';
 import { parseName, loadLegSet } from '../sources/denver-female.mjs';
-import { boneName, loadBones } from '../sources/bonehub-female.mjs';
-import { fitSimilarity, applyToPoint, applyToGeometry, surfaceCentroid, insideTester, shareInside, gapBetween } from '../align.mjs';
+import { boneName, fitWithin, loadBones } from '../sources/bonehub-female.mjs';
+import { fitSimilarity, applyToPoint, applyToGeometry, surfaceCentroid, insideTester, shareInside, gapBetween, ballThrough, depthField, jointBetween, poseInside, ribCage, surfaceTips } from '../align.mjs';
+import { cutFinger } from '../pose-limbs.mjs';
+import { eyeMove, moveGeo, seatEye } from '../seat-eyes.mjs';
 import { resolveOrgans } from '../organs.mjs';
 import { parseStl, toneOf } from '../lib/mesh.mjs';
 
@@ -272,4 +274,126 @@ test('the gap between two surfaces is measured to the surface, not only to its c
   const b = box([0, 0, 0.002], [1, 1, 1]);
   const gap = gapBetween(a, b);
   assert.ok(gap.mean < 0.003, `mean gap ${gap.mean}`);
+});
+
+// A tube of rings along a line, closed at both ends; `wide(t)` is its thickness from 0 to 1.
+function tube(from, to, wide, rings = 40, sides = 12) {
+  const along = to.map((v, k) => v - from[k]);
+  const length = Math.hypot(...along), u = along.map((v) => v / length);
+  const a = Math.abs(u[2]) < 0.9 ? [-u[1], u[0], 0] : [1, 0, 0];
+  const n = Math.hypot(...a), e = a.map((v) => v / n);
+  const f = [u[1] * e[2] - u[2] * e[1], u[2] * e[0] - u[0] * e[2], u[0] * e[1] - u[1] * e[0]];
+  const positions = [], indices = [];
+  for (let r = 0; r <= rings; r++) for (let s = 0; s < sides; s++) {
+    const t = r / rings, q = (2 * Math.PI * s) / sides, w = wide(t);
+    for (let k = 0; k < 3; k++) positions.push(from[k] + along[k] * t + w * (Math.cos(q) * e[k] + Math.sin(q) * f[k]));
+  }
+  for (let r = 0; r < rings; r++) for (let s = 0; s < sides; s++) {
+    const p = r * sides + s, q = r * sides + ((s + 1) % sides);
+    indices.push(p, q, p + sides, q, q + sides, p + sides);
+  }
+  const tip = positions.length / 3;
+  positions.push(...from, ...to);
+  for (let s = 0; s < sides; s++) {
+    indices.push(tip, (s + 1) % sides, s);
+    indices.push(tip + 1, rings * sides + s, rings * sides + ((s + 1) % sides));
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+}
+const corners = ({ positions: p }) => Array.from({ length: p.length / 3 }, (_, i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]);
+const between = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+test('a limb scanned bent is turned at its joints to follow a straight skin, and its bones keep their size', () => {
+  // The skin is an arm held out sideways and down; the bones hang straight down with the elbow bent forwards.
+  const shoulder = [0.1, 1.3, 0], out = [0.6, -0.8, 0];
+  const place = (d) => shoulder.map((v, k) => v + out[k] * d);
+  const skin = tube(place(-0.04), place(0.6), () => 0.035);
+  const elbow = [0.1, 1.02, 0], hand = [0.1, 1.02, 0.26];
+  const upper = tube(shoulder, elbow, () => 0.01), lower = tube(elbow, hand, () => 0.008);
+  const chain = [
+    { id: 'upper', points: corners(upper), pivot: shoulder, limit: 1.8 },
+    { id: 'lower', parent: 'upper', points: corners(lower), pivot: elbow, limit: 2.2, aims: [{ point: hand, target: place(0.54) }] },
+  ];
+  const pose = poseInside(chain, depthField(skin), { starts: [{}, { lower: [1, 0, 0] }, { lower: [-1, 0, 0] }] });
+  const [a, b] = [applyToGeometry(pose.get('upper'), upper), applyToGeometry(pose.get('lower'), lower)];
+  const inside = insideTester(skin);
+  assert.ok(shareInside(a, inside) > 0.98 && shareInside(b, inside) > 0.98);
+  assert.ok(between(applyToPoint(pose.get('lower'), hand), place(0.54)) < 0.01);
+  // The joint holds and nothing is stretched.
+  near(between(applyToPoint(pose.get('upper'), elbow), applyToPoint(pose.get('lower'), elbow)), 0, 1e-9);
+  for (const [before, after] of [[upper, a], [lower, b]]) {
+    const p = corners(before), q = corners(after);
+    for (const [i, k] of [[0, p.length - 1], [5, 200], [40, 333]]) near(between(q[i], q[k]), between(p[i], p[k]), 1e-6);
+  }
+});
+
+test('a rolling bone turns only about its own line', () => {
+  const pose = poseInside([{ id: 'r', points: [[0, 0, 0.1]], pivot: [0, 0, 0], axis: [0, 0, 3], limit: 3, aims: [{ point: [0.1, 0, 0.1], target: [0, 0.1, 0.1] }] }], () => 1);
+  near(pose.get('r').turned, Math.PI / 2, 0.02);
+  const still = applyToPoint(pose.get('r'), [0, 0, 0.1]);
+  near(still[0], 0); near(still[1], 0); near(still[2], 0.1);
+});
+
+test('the ball of a joint, the tips of a skin and the wall of a rib cage are found', () => {
+  const ball = ballThrough([[1.02, 2, 3], [0.98, 2, 3], [1, 2.02, 3], [1, 2, 2.98], [1, 1.98, 3]]);
+  near(ball.radius, 0.02, 1e-6); near(ball.centre[1], 2, 1e-6);
+  const limb = tube([0, 0, 0], [0, 0.5, 0], (t) => 0.02 * Math.sqrt(1.02 - t));
+  const tips = surfaceTips(limb, [0, 0, 0]);
+  assert.ok(between(tips[0].at, [0, 0.5, 0]) < 0.004);
+  const chest = ribCage(tube([0, 1, 0], [0, 1.3, 0], () => 0.1, 40, 72));
+  near(chest(0.15, 1.1, 0), 0.05, 0.002);
+  assert.ok(chest(0.05, 1.1, 0) < 0);
+});
+
+test('a finger given as one mesh is cut at its two joints', () => {
+  // Thick ends and thin shafts: joints at 50% and 78% of the way along.
+  const wide = (t) => 0.004 + 0.003 * Math.max(Math.exp(-(((t - 0.02) / 0.07) ** 2)), Math.exp(-(((t - 0.5) / 0.07) ** 2)), 0.8 * Math.exp(-(((t - 0.78) / 0.05) ** 2)));
+  const finger = tube([0, 0, 0], [0, -0.09, 0], wide, 120, 16);
+  const { bones, joints } = cutFinger(finger, [0, 0.001, 0], 2);
+  assert.equal(bones.length, 3);
+  assert.equal(bones.reduce((n, g) => n + g.indices.length, 0), finger.indices.length);
+  near(joints[0][1], -0.045, 0.006); near(joints[1][1], -0.07, 0.006);
+});
+
+test('a brain slightly too big or off centre is made to fit its skull, and one far too big is refused', () => {
+  const egg = (r, at = 0) => tube([at, -r, 0], [at, r, 0], (t) => r * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)), 80, 96);
+  const skull = egg(0.08);
+  const big = fitWithin(egg(0.0815), skull);
+  assert.ok(big.scale < 1 && big.scale >= 0.95 && big.showing <= 0.001);
+  // Merely off centre: moved back, at its full size.
+  const aside = fitWithin(egg(0.077, 0.005), skull);
+  assert.equal(aside.scale, 1);
+  assert.ok(aside.move[0] <= -0.002 && aside.showing <= 0.001);
+  assert.equal(fitWithin(egg(0.1), skull), null);
+});
+
+test('the note says which bones were turned and what was resized', () => {
+  const regions = [
+    { id: 'skull', placed: true, resized: { name: 'brain', scale: 0.97 }, eyes: 0.0151 }, { id: 'thorax', placed: true },
+    { id: 'arm_left', placed: true, posed: true }, { id: 'arm_right', placed: true, posed: true, cut: true },
+    { id: 'foot_left', placed: true, posed: true }, { id: 'foot_right', placed: true, posed: true },
+  ];
+  assert.equal(noteFor(regions, true, ['no stomach']), 'This body has no stomach, and no muscles above the hips. Its arm, hand and foot bones were scanned in another pose and turned at the joints to follow the skin. The scan cut off the right elbow, so there is a gap there. The brain comes from another donor and was made 3% smaller to fit the skull. The eyes were moved about 1.5 cm to sit in the skull\'s sockets. Nothing was invented to fill the gaps.');
+  assert.doesNotMatch(noteFor(regions.map(({ cut, ...r }) => r), true), /elbow/);
+});
+
+test('an eye set off its socket is moved in whole, and its nerve still ends where the brain is', () => {
+  // The socket is a box of bone, 36 mm wide inside, open to the front.
+  const wall = [
+    [[-0.02, 0, -0.012], [0.004, 0.044, 0.036]], [[0.02, 0, -0.012], [0.004, 0.044, 0.036]],
+    [[0, -0.02, -0.012], [0.036, 0.004, 0.036]], [[0, 0.02, -0.012], [0.036, 0.004, 0.036]], [[0, 0, -0.032], [0.044, 0.044, 0.004]],
+  ].map(([c, s]) => box(c, s));
+  const skull = { positions: Float32Array.from(wall.flatMap((g) => Array.from(g.positions))), indices: Uint32Array.from(wall.flatMap((g, k) => Array.from(g.indices, (i) => i + k * (wall[0].positions.length / 3)))) };
+  const off = [0.006, 0.008, 0];
+  const ball = tube([off[0], off[1], -0.012], [off[0], off[1], 0.012], (t) => 0.012 * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)), 40, 24);
+  const cord = tube([off[0], off[1], -0.022], [off[0], off[1], 0], () => 0.002);
+  const seat = seatEye({ ball: [ball], cords: [cord], skull, depth: (x, y, z) => 0.03 - z });
+  assert.ok(seat.was < 0 && seat.room > 0.003);
+  const moved = moveGeo(ball, () => seat.front);
+  near(between(corners(moved)[30], corners(moved)[600]), between(corners(ball)[30], corners(ball)[600]), 1e-6);
+  const brain = { R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], s: 1, t: [0, -0.004, 0], mirror: false };
+  near(eyeMove(seat, [0, 0, -0.05], brain, -0.04)[1], -0.004);
+  near(eyeMove(seat, [0, 0, 0.01], brain, -0.04)[0], seat.front[0]);
+  // With solid bone all round there is no socket to move into.
+  assert.equal(seatEye({ ball: [ball], cords: [cord], skull: box([0, 0, 0], [0.2, 0.2, 0.2]), depth: () => 0.02 }), null);
 });

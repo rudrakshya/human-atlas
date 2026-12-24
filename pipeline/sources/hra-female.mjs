@@ -180,7 +180,7 @@ export async function load(rawDir) {
   // Optional extras from two other reconstructions of the same donor. Each is
   // fitted on bones the HuBMAP body already has, and left out if it does not fit.
   const sources = [SOURCE];
-  const gaps = ['no stomach'];
+  const gaps = ['no stomach', 'no food pipe'];
   let all = records;
   const bonehub = join(rawDir, 'bonehub');
   let regions = null;
@@ -237,11 +237,23 @@ export function noteFor(regions, legs, gaps = []) {
   let note = `This body has ${list}.`;
   const reasons = [];
   if (apart.length) reasons.push(`the ${and(apart)} bones come from a scan in a different pose`);
-  if (clash) reasons.push(`the skull does not fit around the ${clash.clash.name}, which comes from another donor`);
+  if (clash?.clash.name === 'eyes') reasons.push("the skull's sockets are not where this body's eyes are");
+  else if (clash) reasons.push(`the skull does not fit around the ${clash.clash.name}, which comes from another donor`);
   if (reasons.length) {
     const many = apart.length > 0;
     const first = reasons.join(', and ');
     note += ` ${first.charAt(0).toUpperCase()}${first.slice(1)}, so ${many ? 'they are' : 'it is'} not placed in the body. Open ${many ? 'them' : 'it'} under Look closer.`;
   }
+  const posed = regions?.filter((r) => r.posed) ?? [];
+  if (posed.length) {
+    const arms = posed.some((r) => r.id.startsWith('arm')), feet = posed.some((r) => r.id.startsWith('foot'));
+    const what = and([...(arms ? ['arm', 'hand'] : []), ...(feet ? ['foot'] : [])]);
+    note += ` Its ${what} bones were scanned in another pose and turned at the joints to follow the skin.`;
+    if (posed.some((r) => r.cut)) note += ' The scan cut off the right elbow, so there is a gap there.';
+  }
+  const resized = regions?.find((r) => r.resized)?.resized;
+  if (resized) note += ` The ${resized.name} comes from another donor and was made ${Math.round((1 - resized.scale) * 100)}% smaller to fit the skull.`;
+  const eyes = regions?.find((r) => r.eyes)?.eyes;
+  if (eyes) note += ` The eyes were moved about ${(eyes * 100).toFixed(1)} cm to sit in the skull's sockets.`;
   return `${note} Nothing was invented to fill the gaps.`;
 }

@@ -5,6 +5,10 @@
 // lies a small SVG holding only the outlines of the cells, grouped by type;
 // those outlines are invisible until one is pointed at, selected or marked.
 
+import { ScrollReader, ease } from './gestures';
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
 export interface PlateType {
   id: string;
   name: string;
@@ -111,6 +115,14 @@ export class Plate {
   private down: { x: number; y: number; t: number } | null = null;
   private dragging = false;
   private pinch = 0;
+  /** The middle of the two fingers, so moving them moves the drawing. */
+  private between = { x: 0, y: 0 };
+  /** True from a second finger going down until all are up: letting go is then not a tap. */
+  private several = false;
+  private lastTap = { x: 0, y: 0, at: -Infinity };
+  private scrolls = new ScrollReader();
+  /** A wheel zoom still on its way: how much is left, and where on screen it is aimed. */
+  private glide: { left: number; x: number; y: number; time: number } | null = null;
   private hovered: string | null = null;
   private selected: string | null = null;
   /** The selected point as a share of the sheet's width and height. */
@@ -131,8 +143,16 @@ export class Plate {
     host.addEventListener('wheel', (e) => {
       if (!this.now) return;
       e.preventDefault();
-      this.zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX, e.clientY);
+      const asks = this.scrolls.read(e as WheelEvent & { wheelDeltaY?: number }, performance.now());
+      if ('zoom' in asks) this.glideTo(asks.zoom, e.clientX, e.clientY, e.ctrlKey || e.metaKey ? 0.025 : 0.05);
+      else {
+        this.x -= asks.dx;
+        this.y -= asks.dy;
+        this.setHover(null, 0, 0);
+        this.place();
+      }
     }, { passive: false });
+    this.watchSafariPinch();
     host.addEventListener('keydown', (e) => this.onKey(e));
     new ResizeObserver(() => { if (this.now) this.reset(); }).observe(host);
   }
@@ -242,6 +262,7 @@ export class Plate {
   /** Fits the whole drawing in view. */
   reset() {
     if (!this.now) return;
+    this.glide = null;
     const [w, h] = this.now.info.size;
     const room = this.room();
     this.fit = Math.min(room.width / w, room.height / h);
@@ -254,7 +275,7 @@ export class Plate {
   zoom(factor: number) {
     const r = this.host.getBoundingClientRect();
     const room = this.room();
-    this.zoomAt(factor, r.left + room.left + room.width / 2, r.top + room.top + room.height / 2);
+    this.glideTo(Math.log(factor), r.left + room.left + room.width / 2, r.top + room.top + room.height / 2);
   }
 
   /** Brings every cell of a type into view. */
@@ -284,6 +305,43 @@ export class Plate {
       this.sheet.classList.remove('gliding');
       this.events.frame();
     }, 260);
+  }
+
+  /** Zooms over a few frames instead of all at once. */
+  private glideTo(amount: number, x: number, y: number, time = 0.07) {
+    const left = (this.glide?.left ?? 0) + amount;
+    if (still.matches) { this.glide = null; this.zoomAt(Math.exp(left), x, y); return; }
+    const running = this.glide !== null;
+    this.glide = { left, x, y, time };
+    if (running) return;
+    let last = performance.now();
+    const step = () => {
+      const g = this.glide;
+      if (!g || !this.now) { this.glide = null; return; }
+      const now = performance.now();
+      const part = Math.abs(g.left) < 0.004 ? g.left : g.left * ease(Math.min((now - last) / 1000, 0.1), g.time);
+      last = now;
+      this.zoomAt(Math.exp(part), g.x, g.y);
+      if (part === g.left) { this.glide = null; return; }
+      g.left -= part;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  /** Safari on a Mac reports a trackpad pinch with events of its own. */
+  private watchSafariPinch() {
+    type Pinch = UIEvent & { scale: number; clientX: number; clientY: number };
+    let scale = 1;
+    const on = (name: string, run: (e: Pinch) => void) =>
+      this.host.addEventListener(name, (e) => { e.preventDefault(); if (this.now && !this.pointers.size) run(e as Pinch); }, { passive: false });
+    on('gesturestart', () => { scale = 1; });
+    on('gesturechange', (e) => {
+      if (!(e.scale > 0)) return;
+      this.zoomAt((e.scale / scale) ** 1.3, e.clientX, e.clientY);
+      scale = e.scale;
+    });
+    on('gestureend', () => {});
   }
 
   private zoomAt(factor: number, clientX: number, clientY: number) {
@@ -337,7 +395,10 @@ export class Plate {
       this.down = null;
       const [a, b] = [...this.pointers.values()];
       this.pinch = Math.hypot(a.x - b.x, a.y - b.y);
+      this.between = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this.several = true;
     }
+    this.glide = null;
     this.host.setPointerCapture(e.pointerId);
   }
 
@@ -352,7 +413,11 @@ export class Plate {
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const [a, b] = [...this.pointers.values()];
       const span = Math.hypot(a.x - b.x, a.y - b.y);
-      if (this.pinch > 0) this.zoomAt(span / this.pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this.x += mid.x - this.between.x;
+      this.y += mid.y - this.between.y;
+      this.between = mid;
+      if (this.pinch > 0) this.zoomAt((span / this.pinch) ** 1.15, mid.x, mid.y);
       this.pinch = span;
       this.dragging = true;
       return;
@@ -373,11 +438,17 @@ export class Plate {
   private onUp(e: PointerEvent) {
     if (!this.pointers.delete(e.pointerId)) return;
     if (this.pointers.size) return;
-    const wasClick = e.type === 'pointerup' && this.down && !this.dragging && performance.now() - this.down.t < 600;
+    const pinched = this.several;
+    this.several = false;
+    const wasClick = e.type === 'pointerup' && !pinched && this.down && !this.dragging && performance.now() - this.down.t < 600;
     this.down = null;
     this.dragging = false;
     this.host.classList.remove('dragging');
     if (!wasClick || !this.now) return;
+    const now = performance.now(), last = this.lastTap;
+    const twice = now - last.at < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24;
+    this.lastTap = { x: e.clientX, y: e.clientY, at: twice ? -Infinity : now };
+    if (twice) { this.glideTo(Math.log(2.2), e.clientX, e.clientY, 0.11); return; }
     // The pointer is captured by the host, so look up what lies under it.
     const under = this.shadow.elementFromPoint(e.clientX, e.clientY);
     const type = (under?.closest('[data-type]') as SVGElement | null)?.dataset.type ?? null;

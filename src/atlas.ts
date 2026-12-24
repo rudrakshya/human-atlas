@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { ScrollReader, ease, fitBox, keepInside, scaleAbout, type Vec } from './gestures';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -185,6 +186,9 @@ function shadeInside(shader: { fragmentShader: string }) {
   );
 }
 
+// A mesh with a search tree is asked for the part under the pointer far faster; one without is searched as before.
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
 export class Atlas {
   readonly parts = new Map<string, Part>();
 
@@ -244,6 +248,8 @@ export class Atlas {
 
   private pickables: THREE.Mesh[] = [];
   private pickablesStale = true;
+  /** Shapes that still have no search tree. They are built a few at a time while nothing else is going on. */
+  private treeless: THREE.BufferGeometry[] = [];
   private dirty = true;
   private tween: { t0: number; ms: number; fromT: THREE.Vector3; toT: THREE.Vector3; fromD: number; toD: number } | null = null;
   private swing: { from: THREE.Vector3; to: THREE.Vector3 } | null = null;
@@ -266,6 +272,11 @@ export class Atlas {
   private several = false;
   private lastTap = { x: 0, y: 0, at: -Infinity };
   private steppedAt = 0;
+  /** How much of full sharpness this device can draw while moving: 1, or less once frames have been slow. */
+  private brisk = 1;
+  private sharpness = 1;
+  /** The running average time between frames while moving, in seconds, and over how many. */
+  private beat = { mean: 0, frames: 0 };
   private movedAt = -Infinity;
 
   constructor(
@@ -349,6 +360,7 @@ export class Atlas {
     this.generation++;
     this.select(null);
     this.setHover(null, 0, 0);
+    this.treeless = [];
     for (const group of [this.root, this.organRoot]) {
       group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       group.clear();
@@ -414,6 +426,7 @@ export class Atlas {
       mesh.userData.part = part;
       mesh.matrixAutoUpdate = false;
       mesh.geometry.computeBoundingSphere();
+      this.treeless.push(mesh.geometry);
     });
   }
 
@@ -670,6 +683,8 @@ export class Atlas {
     for (const part of this.live.values()) this.look(part);
     this.syncXray();
     this.pickablesStale = true;
+    // There may now be less to draw, so full sharpness gets another try.
+    this.brisk = 1;
     this.dirty = true;
   }
 
@@ -1101,6 +1116,7 @@ export class Atlas {
     }
     // A point on the removed side of the cut is not there to be clicked.
     const cutting = this.clip.length > 0;
+    this.raycaster.firstHitOnly = !cutting;
     const hit = this.raycaster.intersectObjects(this.pickables, false).find((h) => !cutting || this.cutPlane.distanceToPoint(h.point) >= 0);
     return hit ? { part: hit.object.userData.part as Part, point: hit.point } : null;
   }
@@ -1206,10 +1222,45 @@ export class Atlas {
     this.dirty = true;
   }
 
+  /** Uses a moment when the view is still to prepare shapes for `pick`. */
+  private growTrees() {
+    const until = performance.now() + 5;
+    while (this.treeless.length && performance.now() < until) {
+      const shape = this.treeless.pop()!;
+      if (!shape.boundsTree) shape.boundsTree = new MeshBVH(shape);
+    }
+  }
+
+  /**
+   * On a device that cannot keep up, draws with fewer pixels while the view
+   * moves and with all of them again once it is still.
+   */
+  private pace(now: number, seconds: number) {
+    const moving = now - this.movedAt < 120;
+    if (moving) {
+      const b = this.beat;
+      // A gap this long is a page in the background, not a slow drawing.
+      if (seconds > 0.09) { b.frames = 0; return; }
+      b.frames++;
+      b.mean = b.frames === 1 ? seconds : b.mean * 0.85 + seconds * 0.15;
+      if (b.frames > 12 && b.mean > 0.024 && this.brisk > 0.55) {
+        this.brisk *= 0.75;
+        b.frames = 0;
+      }
+    } else this.beat.frames = 0;
+    const want = moving || now - this.movedAt < 260 ? this.brisk : 1;
+    // Going down waits for a movement; coming back up waits for it to end.
+    if (want === this.sharpness || (!moving && want < this.sharpness)) return;
+    this.sharpness = want;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * want);
+    this.dirty = true;
+  }
+
   private step() {
     const now = performance.now();
     const seconds = Math.min((now - this.steppedAt) / 1000, 0.1);
     this.steppedAt = now;
+    this.pace(now, seconds);
 
     // What is under the pointer is only looked up once the view is still.
     if (this.pendingHover && now - this.movedAt > 90) {
@@ -1249,7 +1300,10 @@ export class Atlas {
 
     if (this.controls.update()) this.dirty = true;
     if (this.onTick?.(now)) this.dirty = true;
-    if (!this.dirty) return;
+    if (!this.dirty) {
+      if (now - this.movedAt > 400) this.growTrees();
+      return;
+    }
     this.dirty = false;
     this.renderer.render(this.scene, this.camera);
     if (this.overlay.children.length) {

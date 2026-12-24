@@ -26,22 +26,42 @@ const SLIDE_ZOOM = 0.005;
 const PINCH_ZOOM = 0.013;
 
 /**
+ * Browsers report a trackpad pinch as a scroll with the Ctrl key down, pressed
+ * or not. Its steps are small, where a wheel turned with Ctrl held takes big ones.
+ */
+const isPinch = (e: Scroll) => e.ctrlKey && e.deltaMode === 0 && Math.abs(e.deltaY) < 50;
+
+/**
+ * Whether a number is a wheel notch as macOS counts them: a fraction in
+ * 65,536ths, which the browser multiplies by 40. A slow notch arrives as
+ * 4.000244140625. Fingers on a trackpad always move by whole pixels.
+ */
+function macNotch(delta: number): boolean {
+  if (Number.isInteger(delta)) return false;
+  const steps = (delta / 40) * 65536;
+  return Math.abs(steps - Math.round(steps)) < 0.01;
+}
+
+/**
  * Whether a scroll came from a wheel with notches. Browsers do not say, but
- * the older `wheelDeltaY` gives it away: a trackpad always reports three
- * times the pixels moved, a wheel reports 120 for each notch.
+ * the older `wheelDeltaY` gives it away: for a trackpad it is always three
+ * times the pixels moved. Safari does the same for a mouse on a Mac, where
+ * only the odd fractions tell.
  */
 export function fromWheel(e: Scroll): boolean {
   if (e.deltaMode !== 0) return true;
+  if (isPinch(e)) return false;
   if (e.deltaX !== 0 && e.deltaY !== 0) return false;
-  const wd = e.wheelDeltaY;
-  if (wd === undefined) return Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
-  if (Math.abs(wd + 3 * e.deltaY) < 1) return false;
-  return wd !== 0 && wd % 120 === 0;
+  if (macNotch(e.deltaY)) return true;
+  if (e.wheelDeltaY === undefined) return Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY);
+  return Math.abs(e.wheelDeltaY + 3 * e.deltaY) > 1;
 }
 
 /** How many notches a wheel turned, towards the user counting as positive. */
 function notches(e: Scroll): number {
-  const n = e.wheelDeltaY ? -e.wheelDeltaY / 120 : e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100;
+  let n = e.wheelDeltaY ? -e.wheelDeltaY / 120 : e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100;
+  // macOS reports a slow notch as a tenth of one.
+  if (macNotch(e.deltaY)) n = Math.sign(e.deltaY) * Math.max(Math.abs(n), 1);
   // A fast spin can arrive as one huge step.
   return Math.min(Math.max(n, -3), 3);
 }
@@ -50,9 +70,8 @@ export type Meaning = { zoom: number } | { dx: number; dy: number };
 
 /** What a scroll asks for: a zoom, or moving the view by some pixels. */
 export function meaning(e: Scroll, wheel: boolean): Meaning {
+  if (isPinch(e)) return { zoom: -e.deltaY * PINCH_ZOOM };
   if (wheel) return { zoom: -notches(e) * NOTCH };
-  // Browsers mark a trackpad pinch with the Ctrl key, pressed or not.
-  if (e.ctrlKey) return { zoom: -e.deltaY * PINCH_ZOOM };
   if (e.metaKey) return { zoom: -e.deltaY * SLIDE_ZOOM };
   return { dx: e.deltaX, dy: e.deltaY };
 }

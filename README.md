@@ -30,6 +30,23 @@ GitHub Pages (`.github/workflows/deploy.yml`). The built site uses relative
 addresses, so it also works from any other folder on a static host.
 `npm test` runs the pipeline's unit tests.
 
+## Moving around
+
+| | Trackpad | Mouse | Touch screen |
+|---|---|---|---|
+| Turn | drag | drag | one finger |
+| Move | two-finger slide, or Shift-drag | right-drag, or Shift-drag | two fingers |
+| Zoom | pinch, or Cmd-slide | wheel | pinch |
+| Zoom to a spot | double-click | double-click | double-tap |
+| Name a part | click | click | tap |
+| See all of it again | `0` or the button | `0` or the button | the button |
+
+Arrow keys turn the model, Shift with arrow keys moves it, `+` and `-` zoom, and
+`/` goes to the search box. Tissue drawings are flat, so there a drag moves
+them. Browsers do not say whether a scroll came from a wheel or a trackpad;
+`src/gestures.ts` works it out from the numbers. An Apple Magic Mouse looks like
+a trackpad, so sliding on it moves the model; hold Cmd to zoom.
+
 ## Links
 
 | Link | Opens |
@@ -47,10 +64,12 @@ addresses, so it also works from any other folder on a static host.
 | Path | What it does |
 |---|---|
 | `src/atlas.ts` | The Three.js scene: loading, materials, picking, camera, cutaway, and "specimens" (an organ, a cell or a molecule shown on its own) |
+| `src/gestures.ts` | What a scroll or a pinch means, and the sums behind zooming and moving; no page access, so it is tested alone |
 | `src/molecule.ts` | Draws a molecule from its atom positions, as spheres or as backbone tubes |
 | `src/plate.ts` | The flat tissue drawings: pan, zoom, and picking a cell type |
 | `src/journey.ts` | Plays a journey: steps, the marker and how it changes, the meter, Play, read aloud, the questions |
 | `src/motion.ts` | How organs move in a journey: a hinge (jaw, epiglottis), a swell (diaphragm, lungs, heart) and a squeeze that travels along a tube (food pipe, stomach, intestines) |
+| `src/sheet.ts` | The panels that slide up from the bottom of a phone screen, by drag, tap or key |
 | `src/main.ts` | The page around it: body switch, systems list, view panel, search, part card, links |
 | `src/content/organ-text.ts` | The written descriptions of organs and well-known parts |
 | `src/content/deep-text.ts` | The written descriptions of tissues, cells, molecules and their parts |
@@ -209,7 +228,7 @@ The data in `public/atlas/` is not. It was made from other people's open
 datasets and stays under their licences, which are CC BY 4.0, or public domain
 for the molecules: see [public/atlas/LICENSE.md](public/atlas/LICENSE.md) and
 the credits below. If you reuse those files, credit the sources and say the
-files were changed. Three.js and the typefaces come from npm under their own
+files were changed. Three.js, three-mesh-bvh and the typefaces come from npm under their own
 licences.
 
 ## Credit
@@ -284,5 +303,5 @@ of its products is free of copyright. The NOAA page gives none; the National
 Weather Service, which wrote JetStream, says its web information is in the
 public domain unless noted. Only two numbers are taken from it.
 
-Drawn with Three.js (MIT). Typefaces: Cormorant Garamond and Atkinson
+Drawn with Three.js and three-mesh-bvh (both MIT). Typefaces: Cormorant Garamond and Atkinson
 Hyperlegible Next (SIL Open Font License).

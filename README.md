@@ -80,6 +80,8 @@ a trackpad, so sliding on it moves the model; hold Cmd to zoom.
 | `pipeline/align.mjs` | Fits one dataset onto another (rotation, scale, shift), and bends a limb at its joints to follow a skin |
 | `pipeline/pose-limbs.mjs` | The joints of the female arm and foot, and the checks a posed limb must pass |
 | `pipeline/seat-eyes.mjs` | Moves the female eyes into the scanned skull's sockets |
+| `pipeline/trace-female.py` | Traces organs and muscles from the female CT scan. Run by hand, not by the build |
+| `pipeline/sources/scan-female.mjs` | Checks the traced parts, names them and places those that pass |
 | `pipeline/deep.mjs` | Which tissues, cells and molecules exist, how they link, and how each is built |
 | `pipeline/fetch-deep.mjs` | Downloads the raw data for those three levels |
 | `pipeline/journeys/` | One file per journey: its steps, both texts, the source pages each step rests on, questions, which parts light up, where the marker goes and what moves |
@@ -139,7 +141,13 @@ those 93 parts come from release 3.0.
    `ingvilddevold/muscle-growth` under `data/VHF_surfaces/`; put the `Left` and
    `Right` folders in `data/raw/denver/`.
 
-Both optional sets are scans of the same donor, in the scan's own position.
+4. Optional, for the rib cartilages, deep back muscles, stomach and chewing
+   muscles (needs step 2): from the same Hugging Face dataset, download
+   `CT/Image/02_Female.nii.gz` (501 MB) into `data/raw/bonehub-ct/`, then follow
+   the steps at the top of `pipeline/trace-female.py`. It needs Python 3.12 and
+   about 1.6 GB of TotalSegmentator models, and writes to `data/raw/trace/`.
+
+The sets in steps 2 and 3 are scans of the same donor, in the scan's own position.
 The build fits each onto the HuBMAP bones and prints the gap it measured. A
 bone or muscle that ends up more than 5 mm off, or outside the skin, is not
 placed in the body. Arms and feet are turned at their joints first; a limb is
@@ -165,7 +173,25 @@ published equation.
 
 - Male body: no thyroid gland, spinal cord, lymph nodes or nerves beyond the
   head, because the source data has none.
-- Female body: no stomach, no food pipe, and no muscles above the hips.
+- Female body: no food pipe, and no muscles above the hips other than deep ones
+  in the back. No open data was found for the arm, hand, foot and face muscles.
+- Four sets of parts were traced by software (TotalSegmentator) from the
+  donor's CT scan, and nobody medical has checked them. As a test, bones traced
+  the same way came out 0.4 to 2.5 mm from the published ones, and the liver and
+  spleen 3.9 mm from HuBMAP's. The kidneys missed the 5 mm limit against
+  HuBMAP's outer capsule (6.2 and 5.3 mm) but not against the cortex inside it
+  (4.7 and 4.3 mm).
+  - In the body: the rib cartilages, which meet ribs 1 to 10 within 2.5 mm but
+    run up to 12 mm into HuBMAP's lungs; the deep back muscles, which stop at the
+    base of the neck; and the quadratus lumborum, the right one of which runs
+    7 mm into the hip muscle beside it.
+  - In their own views only: the stomach, because about half of the crossing part
+    of HuBMAP's large bowel lies on it, and the chewing muscles, because two on
+    the right come through HuBMAP's skin by up to 5 mm.
+  - Traced but left out: the food pipe (broken in the chest, and short of both the
+    throat and the stomach), the thyroid gland (uneven, with straight cut edges),
+    the chest, belly, side and large neck muscles (cut off by the tracing or
+    outside HuBMAP's skin), and the small neck muscles (nothing to test them against).
 - Its arm, hand and foot bones were scanned in another pose from the HuBMAP
   skin, so the build turns them at their joints until they follow it. Bones are
   only turned and moved, never bent or stretched. HuBMAP has no such bones to
@@ -202,8 +228,8 @@ published equation.
 - Molecules are single measured structures. Rhodopsin is from a cow, because no
   human structure was used; collagen and DNA are short lab-made pieces. Each
   view says which.
-- Journeys play on the male body only: the female body has no food pipe or
-  stomach. Starting one from the female body switches bodies and says so.
+- Journeys play on the male body only: the female body has no food pipe, and its
+  stomach is only in its own view. Starting one from the female body switches bodies and says so.
 - In a journey the shapes are the model's, but the movement is drawn, not
   recorded: how far and how each organ moves is an illustration of what the
   sources describe. Heart valves and ribs do not move. Digestion is played in
@@ -273,6 +299,14 @@ Meshes were simplified, renamed from their file names and regrouped.
 Bones, when present: BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026),
 doi:10.57967/hf/10464, CC BY 4.0. Meshes were simplified and aligned, and the
 arm, hand and foot bones were turned at their joints.
+
+Rib cartilages, deep back muscles, stomach and chewing muscles, when present:
+traced by software from the donor's CT scan and not checked by a medical
+professional. The scan is the one published by BoneHub (above), CC BY 4.0. It was
+traced with TotalSegmentator 2.18.0, Apache 2.0: Wasserthal and colleagues,
+"TotalSegmentator: Robust Segmentation of 104 Anatomic Structures in CT Images",
+Radiology: Artificial Intelligence 5(5), e230024 (2023), doi:10.1148/ryai.230024.
+Meshes were simplified and aligned.
 
 Leg muscles, when present: 3D Models of the Visible Human Female, Center for
 Orthopaedic Biomechanics, University of Denver, CC BY 4.0. Andreassen and

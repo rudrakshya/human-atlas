@@ -9,9 +9,10 @@ import { parseName, loadLegSet } from '../sources/denver-female.mjs';
 import { boneName, fitWithin, loadBones } from '../sources/bonehub-female.mjs';
 import { fitSimilarity, applyToPoint, applyToGeometry, surfaceCentroid, insideTester, shareInside, gapBetween, ballThrough, depthField, jointBetween, poseInside, ribCage, surfaceTips } from '../align.mjs';
 import { cutFinger } from '../pose-limbs.mjs';
+import { cartilageName, closest, loadTraced, pieces } from '../sources/scan-female.mjs';
 import { eyeMove, moveGeo, seatEye } from '../seat-eyes.mjs';
 import { resolveOrgans } from '../organs.mjs';
-import { parseStl, toneOf } from '../lib/mesh.mjs';
+import { mergeGeometries, parseStl, toneOf } from '../lib/mesh.mjs';
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} is not within ${eps} of ${b}`);
 
@@ -237,7 +238,7 @@ test('the bone set is placed by its spine, and bones outside the skin are kept o
     near(c[0], 0.1, 1e-3); near(c[1], 1.2, 1e-3); near(c[2], 0.02, 1e-3);
     assert.equal(add.find((r) => r.id === 'BH_HUMERUS_LEFT').detached, true);
     assert.deepEqual(regions.map((r) => [r.id, r.placed]), [['thorax', true], ['arm_left', false]]);
-    assert.match(noteFor(regions, true, ['no stomach']), /^This body has no skull, no stomach, no foot bones, and no muscles above the hips\./);
+    assert.match(noteFor(regions, true), /^This body has no skull, no stomach, no food pipe, no foot bones, and no muscles above the hips\./);
     assert.match(noteFor(regions, true), /The arm and hand bones come from a scan in a different pose/);
     assert.match(noteFor([...regions, { id: 'foot_left', placed: false }], true), /The arm, hand and foot bones come from/);
     assert.match(noteFor(null, false), /no skull or rib bones/);
@@ -256,7 +257,7 @@ test('the bone set is placed by its spine, and bones outside the skin are kept o
     // Measured along the line from the brain's centre: its corner is 20 mm past the wall on x, so 20 mm times root 3 along the diagonal.
     near(skull.clash.reach, 0.02 * Math.sqrt(3), 1e-6);
     assert.equal(tight.add.find((r) => r.id === 'BH_SKULL_CRANIAL_MAXILLA').detached, true);
-    assert.match(noteFor(tight.regions, true, ['no stomach']), /^This body has no stomach, no foot bones, and no muscles above the hips\. The arm and hand bones come from a scan in a different pose, and the skull does not fit around the brain, which comes from another donor, so they are not placed in the body\. Open them under Look closer\./);
+    assert.match(noteFor(tight.regions, true), /^This body has no stomach, no food pipe, no foot bones, and no muscles above the hips\. The arm and hand bones come from a scan in a different pose, and the skull does not fit around the brain, which comes from another donor, so they are not placed in the body\. Open them under Look closer\./);
     assert.match(noteFor([skull], true), /The skull does not fit around the brain, which comes from another donor, so it is not placed in the body\. Open it under Look closer\./);
     // With no brain to check against, the skull is placed as before.
     assert.equal((await loadBones(dir, hra)).regions.find((r) => r.id === 'skull').placed, true);
@@ -373,7 +374,7 @@ test('the note says which bones were turned and what was resized', () => {
     { id: 'arm_left', placed: true, posed: true }, { id: 'arm_right', placed: true, posed: true, cut: true },
     { id: 'foot_left', placed: true, posed: true }, { id: 'foot_right', placed: true, posed: true },
   ];
-  assert.equal(noteFor(regions, true, ['no stomach']), 'This body has no stomach, and no muscles above the hips. Its arm, hand and foot bones were scanned in another pose and turned at the joints to follow the skin. The scan cut off the right elbow, so there is a gap there. The brain comes from another donor and was made 3% smaller to fit the skull. The eyes were moved about 1.5 cm to sit in the skull\'s sockets. Nothing was invented to fill the gaps.');
+  assert.equal(noteFor(regions, true), 'This body has no stomach, no food pipe, and no muscles above the hips. Its arm, hand and foot bones were scanned in another pose and turned at the joints to follow the skin. The scan cut off the right elbow, so there is a gap there. The brain comes from another donor and was made 3% smaller to fit the skull. The eyes were moved about 1.5 cm to sit in the skull\'s sockets. Nothing was invented to fill the gaps.');
   assert.doesNotMatch(noteFor(regions.map(({ cut, ...r }) => r), true), /elbow/);
 });
 
@@ -396,4 +397,70 @@ test('an eye set off its socket is moved in whole, and its nerve still ends wher
   near(eyeMove(seat, [0, 0, 0.01], brain, -0.04)[0], seat.front[0]);
   // With solid bone all round there is no socket to move into.
   assert.equal(seatEye({ ball: [ball], cords: [cord], skull: box([0, 0, 0], [0.2, 0.2, 0.2]), depth: () => 0.02 }), null);
+});
+
+test('the note says which parts were traced, and which of them are only in their own view', () => {
+  const regions = ['skull', 'thorax', 'arm_left', 'arm_right', 'foot_left', 'foot_right'].map((id) => ({ id, placed: true }));
+  const note = noteFor(regions, true, { placed: ['rib cartilages', 'deep back muscles'], apart: ['stomach', 'chewing muscles'] });
+  assert.equal(note, 'This body has no food pipe, and no muscles above the hips other than deep ones in the back. Its rib cartilages, deep back muscles, stomach and chewing muscles were traced by software from her CT scan, not checked by a medical professional. The stomach and chewing muscles do not fit among the other parts, so open them under Look closer. Nothing was invented to fill the gaps.');
+  assert.match(noteFor(regions, true, { placed: [], apart: ['stomach'] }), /The stomach does not fit among the other parts, so open it under/);
+});
+
+test('a mesh is parted into its separate pieces, and the gap between two is found', () => {
+  const big = box([0, 0, 0], [0.02, 0.02, 0.02]), small = box([0.024, 0, 0], [0.02, 0.01, 0.01]);
+  small.indices = small.indices.slice(0, 33); // one triangle fewer, so the order is known
+  const got = pieces(mergeGeometries([small, big]));
+  assert.deepEqual(got.map((g) => g.indices.length), [36, 33]);
+  near(surfaceCentroid([got[0]])[0], 0, 1e-6);
+  near(closest(got[0], got[1]), 0.004, 1e-3);
+  assert.equal(closest(big, box([0.1, 0, 0], [0.02, 0.02, 0.02])), Infinity);
+});
+
+test('a rib cartilage is named after the ribs that end on it', () => {
+  assert.equal(cartilageName([['left', 1]]), 'left first costal cartilage');
+  assert.equal(cartilageName([['left', 6], ['right', 6], ['left', 10]]), 'joined costal cartilages of the sixth to tenth ribs');
+  assert.equal(cartilageName([['right', 7], ['right', 8]]), 'joined costal cartilages of the right seventh to eighth ribs');
+});
+
+test('traced parts are used only if known organs land right, and each is checked against what it joins', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-trace-'));
+  const fit = { R: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], s: 0.001, t: [-0.3, 0.05, 0.12], mirror: false };
+  const shapes = {
+    'total/liver': box([-0.05, 1.1, 0], [0.1, 0.08, 0.08]), 'total/spleen': box([0.1, 1.1, -0.05], [0.04, 0.06, 0.04]),
+    'total/costal_cartilages': box([0.05, 1.2, 0.08], [0.04, 0.01, 0.01]),
+    'total/autochthon_left': box([0.03, 1.1, -0.08], [0.03, 0.3, 0.03]),
+    'total/autochthon_right': box([-0.2, 1.1, -0.08], [0.03, 0.3, 0.03]), // half out of the skin
+    'total/stomach': box([0.05, 1.05, 0.03], [0.06, 0.06, 0.06]),
+    'head_muscles/masseter_left': box([0.052, 1.35, 0], [0.01, 0.04, 0.02]),
+    'head_muscles/masseter_right': box([-0.075, 1.35, 0], [0.01, 0.04, 0.02]), // 2 cm from the skull
+  };
+  const rec = (id, system, geo, tags = []) => ({ id, name: id, system, tags: new Set(tags), geos: [geo] });
+  const body = [
+    rec('VH_F_skin', 'integumentary', box([0, 1.1, 0], [0.4, 0.7, 0.3])),
+    rec('VH_F_quadrate_lobe', 'digestive', shapes['total/liver']), rec('VH_F_tip_of_spleen', 'lymphatic', shapes['total/spleen']),
+    rec('BH_RIB_3_LEFT', 'skeletal', box([0.082, 1.2, 0.08], [0.02, 0.01, 0.01])),
+    rec('VH_F_duodenum_superior', 'digestive', box([0.01, 1.05, 0.03], [0.018, 0.02, 0.02])),
+    rec('BH_SKULL', 'skeletal', box([0, 1.35, 0], [0.09, 0.09, 0.09]), ['bonehub:skull']),
+  ];
+  try {
+    for (const folder of ['total', 'head_muscles']) mkdirSync(join(dir, folder));
+    for (const [file, g] of Object.entries(shapes)) writeFileSync(join(dir, `${file}.stl`), binaryStl(toScan(g)));
+    const { add, placed, apart } = loadTraced(dir, body, fit);
+    assert.deepEqual(add.map((r) => [r.name, Boolean(r.detached)]), [
+      ['left third costal cartilage', false], ['left deep back muscles', false], ['stomach', true], ['left masseter', true],
+    ]);
+    assert.deepEqual([placed, apart], [['rib cartilages', 'deep back muscles'], ['stomach', 'chewing muscles']]);
+    const c = surfaceCentroid(add[0].geos);
+    near(c[0], 0.05, 1e-6); near(c[1], 1.2, 1e-6); near(c[2], 0.08, 1e-6);
+    // The stomach has its view, with the bowel it opens into.
+    const names = body.map((r) => (r.id === 'VH_F_duodenum_superior' ? { ...r, name: 'Superior part of duodenum' } : r));
+    const view = resolveOrgans('female', [...names, ...add]).find((o) => o.id === 'stomach');
+    assert.deepEqual(view.groups.map((g) => g.parts), [['CT_stomach'], ['VH_F_duodenum_superior']]);
+
+    // If the liver traced from the same scan lands elsewhere, nothing is used.
+    writeFileSync(join(dir, 'total', 'liver.stl'), binaryStl(toScan(box([-0.05, 1.13, 0], [0.1, 0.08, 0.08]))));
+    assert.throws(() => loadTraced(dir, body, fit), /liver is .* mm off/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

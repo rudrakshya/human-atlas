@@ -19,6 +19,7 @@ export const TONES: Record<string, { color: number; rough: number }> = {
   lung: { color: 0xd58d8b, rough: 0.6 },
   airway: { color: 0x9cc3cd, rough: 0.5 },
   gut: { color: 0xd49880, rough: 0.45 },
+  stomach: { color: 0xb8665c, rough: 0.45 },
   liver: { color: 0x8a4838, rough: 0.42 },
   bile: { color: 0x6f9a4b, rough: 0.45 },
   gland: { color: 0xd8b15a, rough: 0.5 },

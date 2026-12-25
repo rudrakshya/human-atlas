@@ -143,6 +143,15 @@ export const ORGANS = {
       ],
     },
     {
+      // The bowel it empties into is shown with it; the rest of the bowel is drawn where this stomach is.
+      id: 'stomach', title: 'Stomach', roots: ['trace:stomach'], include: / part of duodenum$/,
+      needs: 'trace:stomach',
+      groups: [
+        ['Stomach', n(/^stomach$/)],
+        ['Start of the small intestine', n(/duodenum/)],
+      ],
+    },
+    {
       id: 'liver', title: 'Liver', roots: ['vh_f_liver', 'vh_f_biliary_tree', 'vh_f_gallbladder_'],
       groups: [
         ['Bile ducts and gallbladder', n(/duct|bil|gallbladder|ampulla|papilla/)],
@@ -179,16 +188,18 @@ export const ORGANS = {
       ],
     },
     {
-      id: 'skull', title: 'Skull', roots: ['bonehub:skull'],
+      id: 'skull', title: 'Skull', roots: ['bonehub:skull', 'trace:chewing'], needs: 'bonehub:skull',
       groups: [
         ['Cranium and upper jaw', n(/cranium/)],
         ['Lower jaw', n(/mandible/)],
+        ['Chewing muscles', n(/masseter|temporalis|pterygoid/)],
       ],
     },
     {
-      id: 'ribcage', title: 'Rib cage', roots: ['bonehub:thorax'], include: /^thoracic vertebra/,
+      id: 'ribcage', title: 'Rib cage', roots: ['bonehub:thorax', 'trace:cartilage'], include: /^thoracic vertebra/,
       needs: 'bonehub:thorax',
       groups: [
+        ['Rib cartilages', n(/cartilage/)],
         ['Ribs', n(/\brib\b/)],
         ['Breastbone', n(/sternum/)],
         ['Spine', n(/vertebra/)],

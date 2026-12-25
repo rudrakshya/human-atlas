@@ -8,6 +8,7 @@ import { readGlb, weld, simplify, toneOf } from '../lib/mesh.mjs';
 const SOURCE = 'HuBMAP Human Reference Atlas, 3D Reference Object Library, Visible Human Female United v1.5 (brain regions from the Allen Human Reference Atlas), CC BY 4.0. Meshes simplified, renamed and regrouped.';
 const BONE_SOURCE = 'Skull, rib, arm and foot bones from BoneHub, Visible-Human-3d-Models (Alavi and Asseln, 2026), CC BY 4.0, placed by fitting its spine on the HuBMAP spine.';
 const LEG_SOURCE = 'Leg muscles from the University of Denver Center for Orthopaedic Biomechanics, 3D Models of the Visible Human Female (Andreassen and colleagues, Scientific Data 10:34, 2023), CC BY 4.0, fitted bone by bone on the HuBMAP leg and re-posed to follow it.';
+const TRACE_SOURCE = 'Rib cartilages, deep back muscles, stomach and chewing muscles traced by TotalSegmentator (Wasserthal and colleagues, 2023) from the CT scan published by BoneHub, CC BY 4.0; not checked by a medical professional.';
 
 export const meta = {
   body: 'female',
@@ -180,16 +181,16 @@ export async function load(rawDir) {
   // Optional extras from two other reconstructions of the same donor. Each is
   // fitted on bones the HuBMAP body already has, and left out if it does not fit.
   const sources = [SOURCE];
-  const gaps = ['no stomach', 'no food pipe'];
   let all = records;
   const bonehub = join(rawDir, 'bonehub');
-  let regions = null;
+  let regions = null, scanFit = null;
   if (existsSync(bonehub)) {
     try {
       const { loadBones } = await import('./bonehub-female.mjs');
       const got = await loadBones(bonehub, records);
       all = [...all, ...got.add];
       regions = got.regions;
+      scanFit = got.fit;
       sources.push(BONE_SOURCE);
     } catch (err) {
       console.log(`  female: ${err.message}`);
@@ -210,14 +211,28 @@ export async function load(rawDir) {
     }
   } else console.log('  female: no data/raw/denver folder, so the leg muscle set is left out');
 
+  // Last, because these are checked against everything else.
+  const trace = join(rawDir, 'trace');
+  let traced = { placed: [], apart: [] };
+  if (scanFit && existsSync(trace)) {
+    try {
+      const { loadTraced } = await import('./scan-female.mjs');
+      traced = loadTraced(trace, all, scanFit);
+      all = [...all, ...traced.add];
+      if (traced.add.length) sources.push(TRACE_SOURCE);
+    } catch (err) {
+      console.log(`  female: ${err.message}`);
+    }
+  } else console.log('  female: no data/raw/trace folder (or no bones to place it by), so the parts traced from the scan are left out');
+
   meta.source = sources.join(' ');
-  meta.note = noteFor(regions, legs, gaps);
+  meta.note = noteFor(regions, legs, traced);
   return all;
 }
 
 /** The plain-words list of what this body lacks, built from what actually got placed. */
-export function noteFor(regions, legs, gaps = []) {
-  const missing = [...gaps];
+export function noteFor(regions, legs, { placed = [], apart: aside = [] } = {}) {
+  const missing = [...(aside.includes('stomach') ? [] : ['no stomach']), 'no food pipe'];
   const apart = [];
   const has = (id) => regions?.some((r) => r.id === id && r.placed);
   const present = (id) => regions?.some((r) => r.id === id);
@@ -232,7 +247,8 @@ export function noteFor(regions, legs, gaps = []) {
     if (ids.some(present)) apart.push(...words); else missing.push(`no ${words.join(' and ')} bones`);
   }
   const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
-  missing.push(legs ? 'no muscles above the hips' : 'muscles only where the open data has them');
+  const deep = placed.includes('deep back muscles') ? ' other than deep ones in the back' : '';
+  missing.push(legs ? `no muscles above the hips${deep}` : 'muscles only where the open data has them');
   const list = missing.length > 1 ? `${missing.slice(0, -1).join(', ')}, and ${missing.at(-1)}` : missing[0];
   let note = `This body has ${list}.`;
   const reasons = [];
@@ -255,5 +271,8 @@ export function noteFor(regions, legs, gaps = []) {
   if (resized) note += ` The ${resized.name} comes from another donor and was made ${Math.round((1 - resized.scale) * 100)}% smaller to fit the skull.`;
   const eyes = regions?.find((r) => r.eyes)?.eyes;
   if (eyes) note += ` The eyes were moved about ${(eyes * 100).toFixed(1)} cm to sit in the skull's sockets.`;
+  const traced = [...placed, ...aside];
+  if (traced.length) note += ` Its ${and(traced)} were traced by software from her CT scan, not checked by a medical professional.`;
+  if (aside.length) note += ` The ${and(aside)} ${aside.length > 1 || /s$/.test(aside[0]) ? 'do' : 'does'} not fit among the other parts, so open ${aside.length > 1 || /s$/.test(aside[0]) ? 'them' : 'it'} under Look closer.`;
   return `${note} Nothing was invented to fill the gaps.`;
 }

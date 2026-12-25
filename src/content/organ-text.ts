@@ -14,6 +14,8 @@ export const ORGAN_TEXT: Record<string, string> = {
     'The mouth is where digestion starts. Teeth break food up, the tongue moves it about and carries many of the taste buds, and the palate forms the roof that divides the mouth from the nose. Three pairs of large salivary glands wet the food: one in front of each ear, one under each side of the jaw and one under the tongue. The lips and cheeks are drawn as one lining, so use “Cut away” to see the teeth and tongue behind it.',
   lungs:
     'The lungs fill most of the chest on either side of the heart. Air comes down the windpipe, which splits again and again into smaller airways ending in tiny air sacs. There oxygen passes into the blood and carbon dioxide passes out. The right lung has three lobes and the left has two, leaving room for the heart.',
+  stomach:
+    'The stomach is a muscular bag tucked under the ribs, mostly on the left. Food arrives from the food pipe at its upper end. The walls squeeze and churn the food with acid and enzymes until it is a thick liquid, then let it out a little at a time through a ring of muscle into the duodenum, the start of the small intestine. This stomach was traced by software from the CT scan of the woman this body was made from. It has a view of its own because the large intestine in this body was drawn separately and lies partly where the stomach is.',
   liver:
     'The liver is the largest organ inside the body, sitting under the right ribs. It filters blood arriving from the gut, stores sugar and vitamins, breaks down toxins and drugs, and makes bile to help digest fat. Bile drains through a tree of ducts to the gallbladder and the small intestine. The liver is described in eight segments, each with its own blood supply.',
   eyes:
@@ -259,6 +261,11 @@ const NOTES: [RegExp, string][] = [
   [/trapezius/, 'The trapezius is the kite-shaped muscle of the upper back and neck. It moves and steadies the shoulder blade.'],
   [/sternocleidomastoid/, 'The sternocleidomastoid runs from behind the ear to the breastbone and collarbone. It turns and tilts the head.'],
   [/masseter/, 'The masseter is the main chewing muscle. It closes the jaw and can be felt at the angle of the jaw when the teeth are clenched.'],
+  [/temporalis/, 'The temporalis is a fan-shaped chewing muscle on the side of the head. It closes the jaw, its rear part pulls the jaw back, and it can be felt moving at the temple.'],
+  [/lateral pterygoid/, 'The lateral pterygoid is a short chewing muscle deep behind the cheek. It pulls the lower jaw forwards and helps open the mouth.'],
+  [/medial pterygoid/, 'The medial pterygoid is a chewing muscle on the inner side of the lower jaw. It works with the masseter on the outer side to close the jaw.'],
+  [/deep back muscles/, 'The deep back muscles run alongside the spine from the pelvis upwards. They hold the back upright and bend it backwards and to the side. This set stops at the base of the neck, where the tracing ended.'],
+  [/quadratus lumborum/, 'The quadratus lumborum runs from the top of the hip bone to the lowest rib. It helps bend the trunk to the side and steadies the lower back.'],
 
   // kidneys and bladder
   [/renal papilla/, 'A renal papilla is the tip of a pyramid, where finished urine drips out into a cup-shaped calyx.'],

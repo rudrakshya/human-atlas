@@ -1429,6 +1429,7 @@ function start() {
     $('body-switch').hidden = false;
     $('credit-denver').hidden = !m.parts.some((p) => p.ref?.includes('Denver'));
     $('credit-bones').hidden = !m.parts.some((p) => p.ref?.includes('BoneHub'));
+    $('credit-traced').hidden = !m.parts.some((p) => p.ref?.includes('TotalSegmentator'));
   }, () => {});
   void catalogue.then((list) => { $('credit-deep').hidden = list.length === 0; });
   void journeyList.then((list) => { $('credit-journeys').hidden = list.length === 0; });

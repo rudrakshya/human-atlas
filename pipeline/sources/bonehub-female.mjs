@@ -208,7 +208,8 @@ function poseRegion(region, geoOf, { sternum, shin, skin, height, depth, inside,
 /**
  * Returns the bones to add. Each carries `detached: true` if it could not be
  * placed in the body and is meant for an organ view only. `regions` says what
- * happened to each group, for the body's note. Throws if the spine itself
+ * happened to each group, for the body's note, and `fit` is the move from the
+ * scan to the body. Throws if the spine itself
  * does not line up, since nothing else can be trusted then.
  */
 export async function loadBones(dir, hra) {
@@ -342,5 +343,5 @@ export async function loadBones(dir, hra) {
       });
     }
   }
-  return { add, regions, worst: worst.mean };
+  return { add, regions, worst: worst.mean, fit };
 }

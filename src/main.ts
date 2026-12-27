@@ -151,6 +151,8 @@ interface Body {
   organOf: Map<string, OrganInfo>;
   rows: Map<string, { toggle: HTMLButtonElement; only: HTMLButtonElement }>;
   index: Entry[];
+  /** How much of what is shown on arrival has downloaded, from 0 to 1. */
+  arrived: number;
 }
 
 /** What can be found inside a tissue, cell or molecule. Copies of one chain ("1 of 4") are listed once. */
@@ -232,6 +234,8 @@ function start() {
   let resume: { journey: JourneyInfo; step: number } | null = null;
   /** Goes up whenever what is being opened changes, so a slow load cannot land late. */
   let turn = 0;
+  /** The turn on which the whole body was last put on show. */
+  let atRest = -1;
 
   const flat = () => deep?.kind === 'tissue';
   const selectedId = () => (flat() ? plate.selection : atlas.selection?.id) ?? null;
@@ -272,6 +276,7 @@ function start() {
       organOf: new Map(),
       rows: new Map(),
       index: [],
+      arrived: 0,
     };
     for (const o of manifest.organs) for (const p of o.parts) if (!body.organOf.has(p)) body.organOf.set(p, o);
     body.index = [
@@ -286,28 +291,51 @@ function start() {
     buildLegend(body);
     showPanel();
     syncSwitch();
-    writeRoute();
-
     const first = OPEN_AT_START.filter((s) => body.systems.has(s));
     for (const s of first) atlas.setVisible(s, true);
     syncLegend();
-    const total = first.reduce((a, s) => a + body.systems.get(s)!.bytes, 0);
-    let done = 0;
-    const loads = first.map((s) =>
-      ensureLoaded(s).then(() => {
-        done += body.systems.get(s)!.bytes;
-        if (mine === turn && done < total) say(`Loading the ${id} body… ${Math.round((done / total) * 100)}%`);
-      }),
-    );
-    // A tissue, cell, molecule or journey does not need the body, so it opens while the body is still arriving.
-    if (route?.deep || route?.journey) {
+
+    // What a link points at has a file of its own and does not need the body, so
+    // it comes first, with nothing else downloading. The body follows behind it.
+    // The address keeps the link meanwhile, so reloading the page tries it again.
+    if (route && opensView(route)) {
       await follow(route);
+      if (cur === body) void loadBody(body, first);
       return;
     }
-    const settled = await Promise.allSettled(loads);
-    if (mine !== turn) return;
-    if (settled.every((r) => r.status === 'fulfilled')) hint('body');
-    if (route) await follow(route);
+    writeRoute();
+    atRest = mine;
+    await loadBody(body, first);
+    if (route && mine === turn) await follow(route);
+  }
+
+  /** Whether a link opens a view that is drawn from its own file. */
+  function opensView(route: Route): boolean {
+    if (route.journey) return journeys.some((j) => j.id === route.journey!.id);
+    if (route.deep) return findDeep(route.deep.kind, route.deep.id) !== null;
+    if (route.organ) return cur!.organs.has(route.organ);
+    return route.part !== null && homeOf(route.part) !== null;
+  }
+
+  /** Downloads the systems shown on arrival. How far it has got is said only while the whole body is on show. */
+  async function loadBody(body: Body, first: string[]) {
+    const total = first.reduce((a, s) => a + body.systems.get(s)!.bytes, 0);
+    let done = 0;
+    const settled = await Promise.allSettled(first.map((s) =>
+      ensureLoaded(s).then(() => {
+        done += body.systems.get(s)!.bytes;
+        body.arrived = done / total;
+        if (cur === body && atRest === turn && done < total) sayBody();
+      }),
+    ));
+    body.arrived = 1;
+    if (cur === body && atRest === turn && settled.every((r) => r.status === 'fulfilled')) hint('body');
+  }
+
+  /** What is said under the whole body: how far it has loaded, then how to use it. */
+  function sayBody() {
+    if (!cur || cur.arrived === 1) hint('body');
+    else say(`Loading the ${cur.id} body…${cur.arrived ? ` ${Math.round(cur.arrived * 100)}%` : ''}`);
   }
 
   /** Opens whatever a link points at, within the body that is already open. */
@@ -818,7 +846,7 @@ function start() {
       void openJourney(back.journey, back.step);
       return;
     }
-    turn++;
+    atRest = ++turn;
     plate.close();
     stage.dataset.view = 'model';
     player.close();
@@ -829,7 +857,7 @@ function start() {
     resume = null;
     showPanel();
     syncLegend();
-    hint('body');
+    sayBody();
     const sel = atlas.selection;
     if (sel) showCard(sel);
     else card.hidden = true;
@@ -1225,6 +1253,16 @@ function start() {
     if (cardLink) void openDeep(cardLink);
   });
 
+  /**
+   * The view a part must be shown in, if it is not drawn in the whole body:
+   * tissue under the skin, and parts that do not fit among the others.
+   */
+  function homeOf(id: string): OrganInfo | null {
+    const part = cur?.parts.get(id);
+    const apart = part && (part.detached || (part.system === 'integumentary' && part.tone !== 'skin'));
+    return (apart && cur!.organOf.get(id)) || null;
+  }
+
   /** Selects a part of the body by id. In the whole-body view its system is turned on first. */
   async function goTo(id: string, fly: boolean) {
     if (!cur) return;
@@ -1232,10 +1270,8 @@ function start() {
     if (!part) return;
     resume = null;
     if (deep || journey || (organ && !organ.parts.includes(id))) closeView();
-    // Some parts are only drawn in their own view: tissue under the skin, and
-    // bones whose pose does not match the body. Go there.
-    const home = cur.organOf.get(id);
-    if (!organ && home && (part.detached || (part.system === 'integumentary' && part.tone !== 'skin'))) {
+    const home = homeOf(id);
+    if (!organ && home) {
       await openOrgan(home, id);
       return;
     }

@@ -49,7 +49,7 @@ export default {
   title: 'What happens when you eat',
   blurb: 'Follow one bite of a cheese sandwich from your mouth to the end.',
   drawn: 'The food is drawn much bigger than it is.',
-  lacks: 'The female body in this atlas has no mouth, food pipe or stomach.',
+  lacks: 'The female body in this atlas has no food pipe, and its stomach is only in a view of its own.',
 
   routes: {
     food: [

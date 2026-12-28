@@ -13,7 +13,8 @@ or red blood cell travels along a line measured from the organs' own shapes,
 and a short text explains it at two reading levels: Simple (about age 8 to 10)
 and More detail. A journey can play by itself, be read aloud in the browser's
 own voice, open a tissue, cell or molecule and come back, and it ends with four
-questions.
+or five questions. Both bodies have all three. The blood goes out to a leg in the
+male body and to a kidney in the female one.
 
 **Open it: <https://atlas.rudrakshyabarman.com/>**
 
@@ -56,7 +57,7 @@ a trackpad, so sliding on it moves the model; hold Cmd to zoom.
 | `#tissue/kidney-filter` | A tissue drawing; add `/Podocyte` to select a cell type |
 | `#cell/whole-cell` | A cell; add a part id to select it |
 | `#molecule/hemoglobin` | A molecule; add `/c1` to select a chain |
-| `#journey/eating/5` | A step of a journey: `eating`, `breathing` or `blood`. One past the last step opens the questions |
+| `#journey/eating/5` | A step of a journey: `eating`, `breathing` or `blood`. One past the last step opens the questions. `#female/journey/eating/5` is the same step on the female body |
 | `#female` | The female body; the same forms follow, as in `#female/organ/brain` |
 
 ## How it is put together
@@ -85,13 +86,14 @@ a trackpad, so sliding on it moves the model; hold Cmd to zoom.
 | `pipeline/deep.mjs` | Which tissues, cells and molecules exist, how they link, and how each is built |
 | `pipeline/fetch-deep.mjs` | Downloads the raw data for those three levels |
 | `pipeline/journeys/` | One file per journey: its steps, both texts, the source pages each step rests on, questions, which parts light up, where the marker goes and what moves |
+| `pipeline/journeys/female/` | The same journeys told on the female body: her routes, parts and movements, and the sentences that differ. All other words come from the files above |
 | `pipeline/journeys/sources.mjs` | The public-domain pages the journeys' facts were checked against: publisher, title and address |
 | `pipeline/journeys.mjs` | Builds each journey: checks the definition, finds its parts by name, measures the routes and writes the scene |
 | `pipeline/centreline.mjs` | Finds the line down the middle of a tube or a bag from its mesh |
 | `pipeline/lib/mesh.mjs` | Reading, welding, simplifying and writing meshes |
 | `public/atlas/<body>/` | One compressed GLB per body system, one full-detail GLB per organ, `manifest.json` |
 | `public/atlas/deep/` | Tissue drawings, cell meshes, molecule files and their catalogue, `index.json`; shared by both bodies |
-| `public/atlas/male/journeys/` | One GLB (the journey's parts at full detail) and one JSON (steps, routes, movements) per journey |
+| `public/atlas/<body>/journeys/` | One GLB (the journey's parts at full detail) and one JSON (steps, routes, movements) per journey |
 
 An organ view loads that organ's own file, which holds its meshes at full
 source detail; the whole-body files are simplified.
@@ -101,7 +103,8 @@ source detail; the whole-body files are simplified.
 `public/atlas/` is already built, so this is only needed to change the pipeline.
 `npm run assets` builds every body whose raw data is present, and the deeper
 levels; `npm run assets male`, `female` or `deep` builds one. `npm run assets
-journeys` rebuilds only the journeys, from the male body's raw data. For each
+journeys` rebuilds only the journeys, and `journeys:male` or `journeys:female`
+those of one body. For each
 stretch of a route the build prints its length and how much of the line lies
 inside its part.
 
@@ -228,8 +231,22 @@ published equation.
 - Molecules are single measured structures. Rhodopsin is from a cow, because no
   human structure was used; collagen and DNA are short lab-made pieces. Each
   view says which.
-- Journeys play on the male body only: the female body has no food pipe, and its
-  stomach is only in its own view. Starting one from the female body switches bodies and says so.
+- The female journeys tell the same steps with what her data has.
+  - Blood goes to a kidney and back, because she has no leg vessels. The sources
+    do not say how much oxygen a kidney takes, so the meter shows only that it is less.
+  - Breathing: no diaphragm, nose cartilage, vocal folds or throat muscles. Only
+    the lungs move, and the steps say so.
+  - Eating: her food pipe was traced from the CT scan in two pieces, with about 7 mm
+    missing between them and 7 to 8 mm at each end. It is shown in this journey
+    only, with the gaps dotted. No throat muscles and no sphincters at the way
+    out. Her stomach is drawn among the other organs here, so it overlaps the
+    large bowel, which was drawn separately.
+  - The two bends of her colon are left out of the journey: in HuBMAP's file they
+    are second copies lying on the parts they join.
+  - Her tubes and heart rooms are modelled as hollow walls. Their lines run through
+    the middle of the wall's rings, and count as measured only where wall lies
+    all round: in at least 70% of 26 directions, for 90% of the line. An open
+    mouth is left out of that count.
 - In a journey the shapes are the model's, but the movement is drawn, not
   recorded: how far and how each organ moves is an illustration of what the
   sources describe. Heart valves and ribs do not move. Digestion is played in
@@ -238,9 +255,9 @@ published equation.
   every 0.8 seconds) play at a real resting pace; how long each part of a
   heartbeat lasts is drawn.
 - A journey's line is dotted where the model has no part to measure: the
-  hollow inside of the nose and throat, the finest blood vessels in the lung
-  and the muscle, the small gaps between neighbouring parts, and the very end
-  of the gut. The model also has no parotid saliva glands, no wisdom teeth (it
+  hollow inside of the nose and throat, the finest blood vessels in the lung,
+  the muscle and the kidney, the gaps between neighbouring parts, and in the
+  male body the very end of the gut. The male model also has no parotid saliva glands, no wisdom teeth (it
   has 28 teeth), no lymph route for fat, and no separate part for the caecum or
   the sigmoid colon; the text names these but they cannot be lit up. The left
   main bronchus is in four pieces up to 15 mm apart.
@@ -331,7 +348,8 @@ Microvascular Research 4, 335 (1972).
 Molecules: RCSB Protein Data Bank; coordinates are in the public domain (CC0).
 Each view names its entry.
 
-Journey facts were checked against the pages below, read on 24 December 2026.
+Journey facts were checked against the pages below, read on 24 December 2026
+(the kidney pages on 28 December).
 All are published by bodies of the United States government, which say their
 text is in the public domain or free of copyright. They are used as sources of
 facts and figures only: the wording, the comparisons and the drawings of
@@ -345,7 +363,7 @@ The full list, with addresses, is in `pipeline/journeys/sources.mjs`.
   Cardiovascular System.
 - National Institute of Diabetes and Digestive and Kidney Diseases, National
   Institutes of Health: Your Digestive System & How it Works; Symptoms &
-  Causes of Gas in the Digestive Tract.
+  Causes of Gas in the Digestive Tract; Your Kidneys & How They Work.
 - National Heart, Lung, and Blood Institute, National Institutes of Health,
   U.S. Department of Health and Human Services: How the Lungs Work; How the
   Heart Works; Hemolytic Anemia; World Blood Donor Day (news, 2021).

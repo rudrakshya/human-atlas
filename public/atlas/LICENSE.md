@@ -14,7 +14,7 @@ the files were changed.
 | `deep/molecules/` | RCSB Protein Data Bank | Public domain (CC0) |
 
 The changes made for this atlas (simplifying, merging, aligning, re-posing, resizing, renaming,
-regrouping, and the journey scenes in `male/journeys/`) are offered under the
+regrouping, and the journey scenes in the `journeys/` folders) are offered under the
 same licence as the data they were made from.
 
 The full credit for each source, with authors, papers and identifiers, is in

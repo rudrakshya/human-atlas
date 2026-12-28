@@ -176,6 +176,10 @@ published equation.
 
 - Male body: no thyroid gland, spinal cord, lymph nodes or nerves beyond the
   head, because the source data has none.
+- The two bends of the female colon (the hepatic and splenic flexures) are not
+  parts of their own. In HuBMAP's file each is a second copy, about 0.2 mm off,
+  of the ends of the colon parts it joins, and the two showed through each other.
+  The colon is whole without them.
 - Female body: no food pipe, and no muscles above the hips other than deep ones
   in the back. No open data was found for the arm, hand, foot and face muscles.
 - Four sets of parts were traced by software (TotalSegmentator) from the
@@ -241,8 +245,6 @@ published equation.
     only, with the gaps dotted. No throat muscles and no sphincters at the way
     out. Her stomach is drawn among the other organs here, so it overlaps the
     large bowel, which was drawn separately.
-  - The two bends of her colon are left out of the journey: in HuBMAP's file they
-    are second copies lying on the parts they join.
   - Her tubes and heart rooms are modelled as hollow walls. Their lines run through
     the middle of the wall's rings, and count as measured only where wall lies
     all round: in at least 70% of 26 directions, for 90% of the line. An open

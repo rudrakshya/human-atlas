@@ -58,9 +58,11 @@ const TOP_SYSTEM = {
 
 // Left out: a full-term placenta (this is not a pregnant body), a single
 // enlarged teaching model of a lymph node, and patches that only mark a
-// region on the surface of a bone or organ that is already there.
+// region on the surface of a bone or organ that is already there. The two bends
+// of the colon are such patches too: each lies within half a millimetre of the
+// parts it joins, which meet without it, and the two surfaces show through each other.
 const SKIP_GROUP = /^(vh_f_placenta|yao_lymph_node)$/;
-const SKIP_NODE = /(condyle_of|_condyle_|enthesis|perichondular_surface|trochlear_groove|distal_most_point|intercondylar_fossa|impression_of_liver|bare_area_of_liver|diaphragmatic_surface_of_liver|porta_hepatis|capsule_of_the_liver)/;
+export const SKIP_NODE = /(flexure_of_colon|condyle_of|_condyle_|enthesis|perichondular_surface|trochlear_groove|distal_most_point|intercondylar_fossa|impression_of_liver|bare_area_of_liver|diaphragmatic_surface_of_liver|porta_hepatis|capsule_of_the_liver)/;
 
 const TYPOS = [
   [/jejenum/g, 'jejunum'], [/ucinate/g, 'uncinate'], [/fibria/g, 'fimbria'], [/epiglotic/g, 'epiglottic'],

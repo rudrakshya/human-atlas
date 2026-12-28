@@ -15,7 +15,6 @@ const PIPE = 'Food pipe', STOMACH = 'Stomach';
 const FIRST = 'Superior part of duodenum', SECOND = 'Descending part of duodenum';
 const DUODENUM = [FIRST, SECOND, 'Horizontal part of duodenum', 'Ascending part of duodenum'];
 const SMALL = [DUODENUM, 'Jejunum', 'Ileum', 'Terminal ileum'];
-// The two bends of the colon are left out: in this data they are second copies lying on the parts they join, which meet without them.
 const COLON = ['Ascending colon', 'Transverse colon', 'Descending colon', 'Sigmoid colon'];
 const LARGE = ['Ileocecal valve', 'Cecum', 'Vermiform appendix', COLON];
 const LIVER = [/^(left|right) (antero|postero|infero|supero)\w+ segment/, 'Quadrate lobe', 'Caudate lobe'];

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { systemFor } from '../classify.mjs';
-import { cleanName, noteFor } from '../sources/hra-female.mjs';
+import { cleanName, noteFor, SKIP_NODE } from '../sources/hra-female.mjs';
 import { parseName, loadLegSet } from '../sources/denver-female.mjs';
 import { boneName, fitWithin, loadBones } from '../sources/bonehub-female.mjs';
 import { fitSimilarity, applyToPoint, applyToGeometry, surfaceCentroid, insideTester, shareInside, gapBetween, ballThrough, depthField, jointBetween, poseInside, ribCage, surfaceTips } from '../align.mjs';
@@ -67,6 +67,11 @@ test('HuBMAP node names become readable names', () => {
   assert.equal(cleanName('VH_F_omentum'), 'Greater omentum');
   assert.equal(cleanName('VH_F_intervertebral_disk_of_axis'), 'Intervertebral disk of axis');
   assert.equal(cleanName('VH_F_parotid_gland_L'), 'Left parotid gland');
+});
+
+test('patches that lie on a part already there are left out, and the parts themselves are kept', () => {
+  for (const id of ['VH_F_hepatic_flexure_of_colon', 'VH_F_splenic_flexure_of_colon', 'VH_F_bare_area_of_liver']) assert.match(id, SKIP_NODE);
+  for (const id of ['VH_F_ascending_colon', 'VH_F_transverse_colon', 'VH_F_descending_colon', 'VH_F_sigmoid_colon']) assert.doesNotMatch(id, SKIP_NODE);
 });
 
 test('leg set file names give side, kind and name', () => {

@@ -8,9 +8,13 @@ import { MOLECULES, PLATES } from '../deep.mjs';
 import eating from '../journeys/eating.mjs';
 import breathing from '../journeys/breathing.mjs';
 import blood from '../journeys/blood.mjs';
+import herBlood from '../journeys/female/blood.mjs';
+import herBreathing from '../journeys/female/breathing.mjs';
+import { retell, swap } from '../journeys/female/retell.mjs';
 import { SOURCES } from '../journeys/sources.mjs';
 
-const JOURNEYS = [eating, breathing, blood];
+const HERS = [[blood, herBlood], [breathing, herBreathing]];
+const JOURNEYS = [eating, breathing, blood, ...HERS.map(([, hers]) => hers)];
 const mm = (v) => v * 0.001;
 
 /** A closed surface round wherever `field` is below zero, cut from a grid of tetrahedra. */
@@ -258,8 +262,9 @@ test('a hollow vessel is joined part-way along, and a hollow room is measured on
   assert.deepEqual(beside.dotted, [[0, beside.points.length - 1]]);
 });
 
-for (const def of JOURNEYS) {
-  test(`${def.id}: every step has both texts, a source and something to light up`, () => {
+for (const [at, def] of JOURNEYS.entries()) {
+  const name = `${at > 2 ? 'female ' : ''}${def.id}`;
+  test(`${name}: every step has both texts, a source and something to light up`, () => {
     assert.deepEqual(check(def), []);
     for (const step of def.steps) {
       for (const source of step.sources) assert.ok(SOURCES[source], `step ${step.id}: “${source}” is not a page in sources.mjs`);
@@ -267,7 +272,7 @@ for (const def of JOURNEYS) {
     }
   });
 
-  test(`${def.id}: the simple text is in short sentences`, () => {
+  test(`${name}: the simple text is in short sentences`, () => {
     for (const step of def.steps) {
       for (const sentence of step.simple.split(/(?<=[.?!])\s+/)) {
         const words = sentence.split(/\s+/).length;
@@ -276,7 +281,7 @@ for (const def of JOURNEYS) {
     }
   });
 
-  test(`${def.id}: every question has one right answer and says why`, () => {
+  test(`${name}: every question has one right answer and says why`, () => {
     assert.ok(def.quiz.length >= 3);
     for (const q of def.quiz) {
       assert.ok(Number.isInteger(q.right) && q.right >= 0 && q.right < q.options.length);
@@ -285,7 +290,7 @@ for (const def of JOURNEYS) {
     }
   });
 
-  test(`${def.id}: every track runs along a route and a leg that exist`, () => {
+  test(`${name}: every track runs along a route and a leg that exist`, () => {
     const legs = Object.fromEntries(Object.entries(def.routes).map(([name, list]) => [name, new Set(list.map((l) => l.id))]));
     const on = (step, route, at) => {
       assert.ok(legs[route], `step ${step.id}: no route called ${route}`);
@@ -301,7 +306,7 @@ for (const def of JOURNEYS) {
     }
   });
 
-  test(`${def.id}: every movement is fully described`, () => {
+  test(`${name}: every movement is fully described`, () => {
     const moving = def.steps.filter((s) => s.motion?.length);
     // A part that moves is lit up in some step, so it is in the scene: lit or faint, it is seen to move.
     const shown = new Set(def.steps.flatMap((s) => s.lit.flat(Infinity).map(String)));
@@ -315,12 +320,12 @@ for (const def of JOURNEYS) {
     for (const fault of ['not in sources.mjs', 'not defined', 'at most 0.7', 'no width', 'one of the two', 'names no part', 'an axis and an angle', 'must run forward']) assert.match(found, new RegExp(fault));
   });
 
-  test(`${def.id}: every “look closer” leads to something the atlas has`, () => {
+  test(`${name}: every “look closer” leads to something the atlas has`, () => {
     const has = { tissue: new Set(Object.values(PLATES).map((p) => p.id)), molecule: new Set(MOLECULES.map((m) => m.id)), cell: new Set(['red-blood-cell', 'purkinje-neuron', 'whole-cell']) };
     for (const step of def.steps) for (const [kind, id] of step.look ?? []) assert.ok(has[kind]?.has(id), `step ${step.id}: no ${kind} called ${id}`);
   });
 
-  test(`${def.id}: the meter has a value for every row at every step that shows it`, () => {
+  test(`${name}: the meter has a value for every row at every step that shows it`, () => {
     if (!def.meter) return;
     for (const step of def.steps) {
       if (!step.meter) continue;
@@ -344,4 +349,22 @@ test('every source page is named by a step, and says who publishes it and where 
     // Every page is a United States government one, whose text may be reused freely.
     assert.match(source.url, /^https:\/\/[a-z.]+\.gov\//, `${id} does not open on a .gov address`);
   }
+});
+
+test('a journey told on another body keeps its steps, its facts and its questions, and says afresh what is shown', () => {
+  for (const [his, hers] of HERS) {
+    assert.deepEqual(hers.steps.map((s) => s.id), his.steps.map((s) => s.id));
+    assert.deepEqual(hers.quiz.slice(0, his.quiz.length), his.quiz);
+    // Nothing that moves or is said about the drawing comes over from the other body by itself.
+    for (const s of hers.steps) assert.doesNotMatch([s.pace, s.aside].join(' '), /diaphragm and lungs move/);
+  }
+  const base = { id: 'x', title: 'X', blurb: 'b', quiz: [], steps: [{ id: 'a', title: 'A', simple: 'Air comes in.', detail: 'Air comes in. This model has no nose.', motion: [1], aside: 'His.', sources: ['s'] }] };
+  const shown = { lit: ['Nose'], tracks: [] };
+  assert.throws(() => retell(base, { steps: { a: shown } }), /written for another body/);
+  assert.throws(() => retell(base, { steps: { a: { ...shown, detail: 'New.' }, b: shown } }), /no step called b/);
+  assert.throws(() => retell(base, { steps: { a: { detail: 'New.' } } }), /must be given for this body/);
+  const [step] = retell(base, { steps: { a: { ...shown, modelHolds: true } } }).steps;
+  assert.deepEqual([step.simple, step.sources, step.motion, step.aside, step.modelHolds], ['Air comes in.', ['s'], undefined, undefined, undefined]);
+  assert.equal(swap('One two three.', 'two', '2'), 'One 2 three.');
+  assert.throws(() => swap('One.', 'two', '2'), /no longer has/);
 });

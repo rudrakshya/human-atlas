@@ -23,6 +23,7 @@ export const SOURCES = {
 
   // National Institute of Diabetes and Digestive and Kidney Diseases.
   'niddk-digestive': { by: 'NIDDK', title: 'Your Digestive System & How it Works', url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/digestive-system-how-it-works' },
+  'niddk-kidneys': { by: 'NIDDK', title: 'Your Kidneys & How They Work', url: 'https://www.niddk.nih.gov/health-information/kidney-disease/kidneys-how-they-work' },
   'niddk-gas': { by: 'NIDDK', title: 'Symptoms & Causes of Gas in the Digestive Tract', url: 'https://www.niddk.nih.gov/health-information/digestive-diseases/gas-digestive-tract/symptoms-causes' },
 
   // National Institute of Dental and Craniofacial Research.

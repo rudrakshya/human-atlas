@@ -255,6 +255,34 @@ export function centreline(geo, a, b, { step = 0.002, graph = surfaceGraph(geo),
   return { points, radius, length: span };
 }
 
+/** The open rims of a surface, each as the vertices along it. */
+export function openRims({ indices }) {
+  const uses = new Map();
+  for (let i = 0; i < indices.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = indices[i + k], b = indices[i + ((k + 1) % 3)];
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  const next = new Map();
+  for (const [key, count] of uses) if (count === 1) {
+    const [a, b] = key.split(',').map(Number);
+    for (const [u, v] of [[a, b], [b, a]]) if (next.has(u)) next.get(u).push(v); else next.set(u, [v]);
+  }
+  const rims = [], seen = new Set();
+  for (const first of next.keys()) {
+    if (seen.has(first)) continue;
+    const rim = [], stack = [first];
+    seen.add(first);
+    while (stack.length) {
+      const v = stack.pop();
+      rim.push(v);
+      for (const w of next.get(v)) if (!seen.has(w)) { seen.add(w); stack.push(w); }
+    }
+    rims.push(rim);
+  }
+  return rims;
+}
+
 /**
  * The centre line of a hollow tube: one modelled as a wall with a space down
  * the middle, open at its ends or with its inner and outer faces as separate
@@ -262,6 +290,8 @@ export function centreline(geo, a, b, { step = 0.002, graph = surfaceGraph(geo),
  * over a rim. So the faces are first joined wherever they lie within `wall`
  * of each other. Then, at each distance from one end, the points of wall are
  * averaged; where the tube forks, only those on the way to the other end.
+ * An end that is open starts from the whole of its rim, and the line from the
+ * rim's middle, so that parts which share a rim join without a step.
  * Coils that touch would be joined as well, so this is not for the bowel.
  */
 export function shellLine(geo, { step = 0.003, wall = 0.003, rim = 0.004 } = {}) {
@@ -286,9 +316,30 @@ export function shellLine(geo, { step = 0.003, wall = 0.003, rim = 0.004 } = {})
   const a = furthest(surfaceDistance(joined, [indices[0]]).dist);
   const b = furthest(surfaceDistance(joined, [a]).dist);
   const rimOf = (v) => near(at(v), rim).map(([w]) => w).filter((w) => graph.piece[w] !== -1);
-  const { dist } = surfaceDistance(joined, rimOf(a));
-  const back = surfaceDistance(joined, rimOf(b)).dist;
-  const span = dist[b], count = Math.max(3, Math.round(span / step));
+  // The two furthest points of an open tube lie on, or just round the wall from, its rims.
+  const middle = (list) => [0, 1, 2].map((k) => list.reduce((sum, v) => sum + positions[v * 3 + k], 0) / list.length);
+  const rims = openRims(geo).filter((r) => r.length > 5).map((list) => ({ list, middle: middle(list) }));
+  const endAt = (v) => {
+    let best = null;
+    for (const r of rims) {
+      const d = Math.min(...r.list.map((w) => gap(at(v), at(w))));
+      const wide = r.list.reduce((sum, w) => sum + gap(at(w), r.middle), 0) / r.list.length;
+      if (d < wide * 1.6 && (!best || d < best.d)) best = { d, r, wide };
+    }
+    return best;
+  };
+  const first = endAt(a), last = endAt(b);
+  // One rim cannot be both ends: it belongs to the nearer.
+  const same = first && last && gap(first.r.middle, last.r.middle) < 1.5 * Math.max(first.wide, last.wide);
+  const settle = (v, best, other) => {
+    if (!best || (same && best.d > other.d)) return { from: rimOf(v), middle: null };
+    // The inner and the outer face each have a rim there.
+    return { from: rims.filter((r) => gap(r.middle, best.r.middle) < 0.005).flatMap((r) => r.list), middle: best.r.middle };
+  };
+  const [endA, endB] = [settle(a, first, last), settle(b, last, first)];
+  const { dist } = surfaceDistance(joined, endA.from);
+  const back = surfaceDistance(joined, endB.from).dist;
+  const span = Math.min(...endB.from.map((v) => dist[v])), count = Math.max(3, Math.round(span / step));
   // The wall is taken evenly, in small patches, so that a coarse mesh or a crowded stretch does not pull the middle over.
   const patches = [];
   for (let i = 0; i < indices.length; i += 3) {
@@ -302,7 +353,7 @@ export function shellLine(geo, { step = 0.003, wall = 0.003, rim = 0.004 } = {})
     for (let x = 0; x < cuts; x++) for (let y = 0; y + x < cuts; y++) for (const up of x + y + 1 < cuts ? [1 / 3, 2 / 3] : [1 / 3]) {
       const b = (x + up) / cuts, c = (y + up) / cuts, a = 1 - b - c;
       const mix = (l) => l[0] * a + l[1] * b + l[2] * c;
-      patches.push({ at: [0, 1, 2].map((k) => p[k] * a + q[k] * b + r[k] * c), area: area / cuts ** 2, rung: Math.min(count, Math.floor((mix(way) / span) * count)), whole: mix(whole), end: Math.min(mix(way), mix(tri.map((v) => back[v]))) });
+      patches.push({ at: [0, 1, 2].map((k) => p[k] * a + q[k] * b + r[k] * c), area: area / cuts ** 2, rung: Math.max(0, Math.min(count, Math.floor((mix(way) / span) * count))), whole: mix(whole), end: Math.min(mix(way), mix(tri.map((v) => back[v]))) });
     }
   }
   const measure = (detour) => {
@@ -319,10 +370,12 @@ export function shellLine(geo, { step = 0.003, wall = 0.003, rim = 0.004 } = {})
     return { points, radius };
   };
   // A point on a branch that leads nowhere is out of the way: the trip from end to end by way of it is longer.
-  // Going round the tube costs next to nothing over its length, but near an end it costs up to half the girth.
+  // Going round the tube costs little over its length, but near an end it costs up to half the girth.
   const wide = measure(() => Infinity).radius.sort((x, y) => x - y);
   const wider = wide[wide.length >> 1];
-  return { ...smooth(measure(({ end }) => (end < 6 * wider ? Math.PI * wider : 1.5 * wider)), 4), length: span };
+  const line = measure(({ end }) => (end < 6 * wider ? Math.PI * wider : 2 * wider));
+  for (const [end, add] of [[endA, 'unshift'], [endB, 'push']]) if (end.middle) { line.points[add](end.middle); line.radius[add](wider); }
+  return { ...smooth(line, 4), length: span };
 }
 
 /** Finds the points of a list within a distance of a place, as [number, distance]. `reach` is the furthest that will be asked for. */

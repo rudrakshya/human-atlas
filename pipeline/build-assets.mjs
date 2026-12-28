@@ -16,6 +16,7 @@ import eating from './journeys/eating.mjs';
 import breathing from './journeys/breathing.mjs';
 import blood from './journeys/blood.mjs';
 import herBlood from './journeys/female/blood.mjs';
+import herEating from './journeys/female/eating.mjs';
 import herBreathing from './journeys/female/breathing.mjs';
 import { ready, writeBody } from './lib/mesh.mjs';
 import { resolveOrgans } from './organs.mjs';
@@ -29,7 +30,7 @@ const BODIES = {
 };
 
 // Each body has its own version of a journey, because its parts and their names differ.
-const JOURNEYS = { male: [eating, breathing, blood], female: [herBreathing, herBlood] };
+const JOURNEYS = { male: [eating, breathing, blood], female: [herEating, herBreathing, herBlood] };
 
 // The female sources are optional: they are only loaded if their data is there.
 if (existsSync(join(RAW, 'hra', '3d-vh-f-united.glb'))) {
@@ -59,9 +60,11 @@ async function main() {
       writeFileSync(path, JSON.stringify(await journeys(JSON.parse(readFileSync(path, 'utf8')))));
       continue;
     }
-    const organs = resolveOrgans(id, records);
+    // Some parts are drawn in a journey and nowhere else.
+    const own = records.filter((r) => !r.journeyOnly);
+    const organs = resolveOrgans(id, own);
     for (const o of organs) console.log(`  ${id}/${o.id}: ${o.parts.length} parts in ${o.groups.map((g) => `${g.title} ${g.parts.length}`).join(', ')}`);
-    await writeBody(dir, { ...body.source.meta, systems: SYSTEMS, records, organs, extend: journeys });
+    await writeBody(dir, { ...body.source.meta, systems: SYSTEMS, records: own, organs, extend: journeys });
   }
 }
 

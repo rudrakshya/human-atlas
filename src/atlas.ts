@@ -86,6 +86,8 @@ export interface Specimen {
   molecule?: MoleculeInfo;
   /** Parts of the body drawn as a see-through outline round the rest. */
   outline?: string[];
+  /** Parts shown among the body's in this specimen, though the body itself does not have them. */
+  extras?: PartInfo[];
 }
 
 export type CutAxis = 'front' | 'side' | 'top';
@@ -497,6 +499,7 @@ export class Atlas {
   }
 
   private loadSpecimen(spec: Specimen): Promise<Scope> {
+    for (const info of spec.extras ?? []) if (!this.parts.has(info.id)) this.parts.set(info.id, { info, mesh: null, hidden: false });
     const own = spec.parts ? new Map(spec.parts.map((info) => [info.id, { info, mesh: null, hidden: false } as Part])) : null;
     const start = {
       key: spec.key,
@@ -577,7 +580,9 @@ export class Atlas {
   closeSpecimen() {
     this.wanted = null;
     if (!this.scope) return;
-    if (this.scope.parts) this.select(null);
+    // A part that only this specimen has cannot stay selected in the body.
+    const { selected } = this;
+    if (this.scope.parts || (selected && !this.manifest?.parts.some((p) => p.id === selected.info.id))) this.select(null);
     this.setHover(null, 0, 0);
     this.organRoot.clear();
     this.scope = null;

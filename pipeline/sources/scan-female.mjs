@@ -84,6 +84,19 @@ export function cartilageName(ribs) {
 }
 
 /**
+ * The food pipe, for her eating journey only: the tracing lost it for a few
+ * millimetres in the middle and at both ends, so it is not good enough for the
+ * body. A journey can show it as it is, with its gaps dotted. Null if it is not there.
+ */
+export function foodPipe(dir, fit) {
+  const at = join(dir, 'total/esophagus.stl');
+  if (!existsSync(at)) return null;
+  const raw = parseStl(at);
+  const geo = simplify(applyToGeometry(fit, weld(raw.positions, raw.indices)), { keep: 3000, ratio: 0.25 });
+  return { id: 'CT_food_pipe', name: 'food pipe', system: 'digestive', tone: 'gut', trail: ['Chest'], tags: new Set(['trace']), geos: [geo], ref: REF, journeyOnly: true };
+}
+
+/**
  * Returns the traced parts to add to `body` (every record placed so far), and
  * what they are in plain words: `placed` in the body, and `apart` in views of
  * their own (those carry `detached: true`). `fit` is the spine fit the bones

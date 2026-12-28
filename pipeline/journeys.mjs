@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { insideTester } from './align.mjs';
 import { centreline, lengthOf, nearestVertex, outerPiece, resample, shellLine, smooth, splice, surfaceGraph, tubeEnds, wallsRound } from './centreline.mjs';
-import { mergeGeometries, simplify, writeGlb } from './lib/mesh.mjs';
+import { mergeGeometries, sentence, simplify, toneOf, writeGlb } from './lib/mesh.mjs';
 import { SOURCES } from './journeys/sources.mjs';
 
 // ---------- what a definition is written with ----------
@@ -286,7 +286,8 @@ export function buildRoute(find, legDefs, report = () => {}) {
       return { ...def, record, points: def.places.map(place), parts: [record.id], round: true };
     }
     if (def.kind === 'bag') {
-      return { ...def, record, geos: [mergeGeometries(record.geos)], parts: [record.id], fromPoint: def.from ? place(def.from) : null, toPoint: def.to ? place(def.to) : null };
+      const geo = mergeGeometries(record.geos);
+      return { ...def, record, geos: [def.outer ? outerPiece(geo) : geo], parts: [record.id], fromPoint: def.from ? place(def.from) : null, toPoint: def.to ? place(def.to) : null };
     }
     return {
       ...def, record, pieces: piecesOf(record, def), parts: [record.id],
@@ -321,9 +322,13 @@ export function buildRoute(find, legDefs, report = () => {}) {
     let within = 1;
     if (leg.kind !== 'via') {
       // Inside a solid; or, for a part modelled as a wall, in the space it encloses.
-      const tests = leg.round ? inside.slice(0, 1) : leg.record.geos.map((g) => insideTester(g, 0.004));
+      const tests = leg.round ? inside.slice(0, 1) : (leg.outer ? [outerPiece(mergeGeometries(leg.record.geos))] : leg.record.geos).map((g) => insideTester(g, 0.004));
       if (!leg.round) inside.push(...tests);
-      within = line.points.filter(([x, y, z]) => tests.some((t) => t(x, y, z))).length / line.points.length;
+      // At an open mouth there cannot be wall all round, so the last stretch, as long as the tube is wide, is not counted.
+      const mouth = (i) => dist(line.points[i], line.points[0]) < line.radius[i] || dist(line.points[i], line.points[line.points.length - 1]) < line.radius[i];
+      const counted = line.points.filter((_, i) => !(leg.shell && mouth(i)));
+      const tried = counted.length ? counted : line.points;
+      within = tried.filter(([x, y, z]) => tests.some((t) => t(x, y, z))).length / tried.length;
     }
     let use = line, failed = false;
     if (within < (leg.within ?? 0.9)) {
@@ -473,6 +478,8 @@ export async function buildJourneys(defs, records, outDir, { deep = null, outlin
   for (const def of defs) {
     const problems = check(def);
     if (problems.length) throw new Error(`Journey “${def.id}”: ${problems.join('; ')}`);
+    const absent = (def.needs ?? []).filter((name) => !records.some((r) => r.name.toLowerCase() === name.toLowerCase()));
+    if (absent.length) { console.log(`  journey ${def.id}: left out, this body has no ${absent.join(', ').toLowerCase()}`); continue; }
     console.log(`  journey ${def.id}`);
 
     const routes = {};
@@ -556,12 +563,19 @@ export async function buildJourneys(defs, records, outDir, { deep = null, outlin
 
     // The scene: every part a step lights up or the route runs through, and the outline of the body.
     const shell = find.all(outline);
-    const items = [...shown.values()].map((r) => ({ id: r.id, geo: simplify(mergeGeometries(r.geos), { keep: 6000, ratio: 0.35 }) }));
+    // Of a tube measured on its outer face, that face is all that is drawn: the inner one could not be seen.
+    const outer = new Set(Object.values(def.routes).flat().filter((l) => l.outer).map((l) => find(l.name)[0].id));
+    const drawn = (r) => (outer.has(r.id) ? outerPiece(mergeGeometries(r.geos)) : mergeGeometries(r.geos));
+    const items = [...shown.values()].map((r) => ({ id: r.id, geo: simplify(drawn(r), { keep: 6000, ratio: 0.35 }) }));
     for (const r of shell) items.push({ id: r.id, geo: simplify(mergeGeometries(r.geos), { keep: 0, ratio: 0.1, maxError: 0.03 }) });
     const file = `journeys/${def.id}.glb`;
     const glb = await writeGlb(join(outDir, file), items);
 
+    // Parts that are in this scene and nowhere else in the atlas are described here, since the body's own list has no word of them.
+    const extras = [...shown.values()].filter((r) => r.journeyOnly).map((r) => ({ id: r.id, name: sentence(r.name), system: r.system, tone: r.tone ?? toneOf(r.system, r.name), trail: r.trail ?? [], ref: r.ref }));
+
     const data = {
+      ...(extras.length ? { extras } : {}),
       id: def.id, title: def.title, blurb: def.blurb, about: def.about,
       credit: def.credit,
       file, parts: [...shown.keys()], outline: shell.map((r) => r.id),

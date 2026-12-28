@@ -65,8 +65,7 @@ export default retell(blood, {
       chamber(RV, [middleOf(TRICUSPID), RV_LOW], 'right ventricle, in'),
       chamber(RV, [RV_LOW, { of: RV, at: [0.39, 0.46, 0.71] }, middleOf(PULMONARY_VALVE)], 'right ventricle, out'),
       tube('Pulmonary trunk', HOLLOW),
-      // Its far end opens into the lung, where no wall is there to close it.
-      tube('Left pulmonary artery', { ...HOLLOW, within: 0.8 }),
+      tube('Left pulmonary artery', HOLLOW),
       tube('Left upper pulmonary vein', HOLLOW),
       chamber(LA, [{ of: LA, at: [0.59, 0.72, 0.25] }, { of: LA, at: [0.49, 0.57, 0.44] }, middleOf(MITRAL)]),
       chamber(LV, [middleOf(MITRAL), LV_LOW], 'left ventricle, in'),

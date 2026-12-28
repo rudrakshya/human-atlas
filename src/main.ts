@@ -715,7 +715,7 @@ function start() {
       let data: JourneyData;
       try {
         data = await journeyData(j);
-        await atlas.openSpecimen({ key: `journey/${j.id}`, file: `${ROOT}${cur.id}/${data.file}`, outline: data.outline });
+        await atlas.openSpecimen({ key: `journey/${j.id}`, file: `${ROOT}${cur.id}/${data.file}`, outline: data.outline, extras: data.extras });
       } catch {
         if (mine === turn) say(`“${j.title}” did not load. Check your connection and try again.`, true);
         return;
@@ -1161,7 +1161,8 @@ function start() {
       $('act-isolate').hidden = flat();
       $('act-hide').hidden = flat();
     } else {
-      const body = cur.parts.get(part.id);
+      // A journey may show a part that the body itself does not have.
+      const body = cur.parts.get(part.id) ?? (journey ? part as PartInfo : undefined);
       if (!body) { card.hidden = true; return; }
       const sys = cur.systems.get(body.system)!;
       card.style.setProperty('--c', toneColor(body.tone));

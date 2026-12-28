@@ -403,6 +403,7 @@ test('the note says which parts were traced, and which of them are only in their
   const regions = ['skull', 'thorax', 'arm_left', 'arm_right', 'foot_left', 'foot_right'].map((id) => ({ id, placed: true }));
   const note = noteFor(regions, true, { placed: ['rib cartilages', 'deep back muscles'], apart: ['stomach', 'chewing muscles'] });
   assert.equal(note, 'This body has no food pipe, and no muscles above the hips other than deep ones in the back. Its rib cartilages, deep back muscles, stomach and chewing muscles were traced by software from her CT scan, not checked by a medical professional. The stomach and chewing muscles do not fit among the other parts, so open them under Look closer. Nothing was invented to fill the gaps.');
+  assert.match(noteFor(regions, true, { placed: [], apart: [], pipe: true }), /no food pipe.* Two pieces of a food pipe could be traced as well\. .*only in the eating journey\. Nothing was invented/);
   assert.match(noteFor(regions, true, { placed: [], apart: ['stomach'] }), /The stomach does not fit among the other parts, so open it under/);
 });
 

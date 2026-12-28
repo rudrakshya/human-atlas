@@ -2,18 +2,19 @@
 // route's pieces are put in, and the text of each journey.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { centreline, lengthOf, nearestVertex, outerPiece, shellLine, surfaceGraph, tubeEnds, wallsRound } from '../centreline.mjs';
+import { centreline, lengthOf, nearestVertex, openRims, outerPiece, shellLine, surfaceGraph, tubeEnds, wallsRound } from '../centreline.mjs';
 import { buildRoute, check, finder, near, room, tube, via } from '../journeys.mjs';
 import { MOLECULES, PLATES } from '../deep.mjs';
 import eating from '../journeys/eating.mjs';
 import breathing from '../journeys/breathing.mjs';
 import blood from '../journeys/blood.mjs';
 import herBlood from '../journeys/female/blood.mjs';
+import herEating from '../journeys/female/eating.mjs';
 import herBreathing from '../journeys/female/breathing.mjs';
 import { retell, swap } from '../journeys/female/retell.mjs';
 import { SOURCES } from '../journeys/sources.mjs';
 
-const HERS = [[blood, herBlood], [breathing, herBreathing]];
+const HERS = [[eating, herEating], [blood, herBlood], [breathing, herBreathing]];
 const JOURNEYS = [eating, breathing, blood, ...HERS.map(([, hers]) => hers)];
 const mm = (v) => v * 0.001;
 
@@ -234,6 +235,25 @@ test('the line runs down the space in a hollow, open tube, round a bend and past
   const forked = shellLine(pipeRound([straight, [[mm(50), 0, 0], [mm(50), mm(30), 0]]], mm(6)));
   const pulled = strayOf(straight, forked, mm(6)).body;
   assert.ok(pulled < 5, `is pulled ${pulled.toFixed(1)} mm into the branch`);
+});
+
+test('two open tubes that share a rim join there without a step', () => {
+  // Rings of 16 points round a line along x, with nothing across the ends.
+  const sleeve = (from, to) => {
+    const positions = [], indices = [], rows = 12;
+    for (let i = 0; i <= rows; i++) for (let j = 0; j < 16; j++) positions.push(from + ((to - from) * i) / rows, mm(8) * Math.cos((j / 8) * Math.PI), mm(8) * Math.sin((j / 8) * Math.PI));
+    for (let i = 0; i < rows; i++) for (let j = 0; j < 16; j++) {
+      const a = i * 16 + j, b = i * 16 + ((j + 1) % 16);
+      indices.push(a, b, a + 16, b, b + 16, a + 16);
+    }
+    return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  };
+  assert.deepEqual(openRims(sleeve(0, mm(50))).map((r) => r.length), [16, 16]);
+  const find = finder([{ id: 'a', name: 'First', geos: [sleeve(0, mm(50))] }, { id: 'b', name: 'Second', geos: [sleeve(mm(50), mm(110))] }]);
+  const route = buildRoute(find, [near([0, 0, 0]), tube('First', { shell: true }), tube('Second', { shell: true })]);
+  assert.deepEqual(route.dotted, []);
+  assert.ok(Math.abs(lengthOf(route.points) - mm(110)) < mm(1));
+  assert.ok(route.points.every((p) => Math.hypot(p[1], p[2]) < mm(0.6)), 'strays from the middle');
 });
 
 test('of a tube with an inner and an outer face, the outer one is kept', () => {

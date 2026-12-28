@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import type { Atlas } from './atlas';
+import type { Atlas, PartInfo } from './atlas';
 import { Motions, type Lead, type MotionSpec } from './motion';
 
 export interface JourneyTrack {
@@ -69,6 +69,8 @@ export interface JourneyData {
   file: string;
   parts: string[];
   outline: string[];
+  /** Parts in this scene that the body itself does not have. */
+  extras?: PartInfo[];
   routes: Record<string, JourneyRoute>;
   /** Rows that fill by stages, `of` of them; or, with `max`, rows that show a share of that many. */
   meter: { title: string; of?: number; max?: number; rows: { id: string; label: string; from: string; colour: string }[] } | null;

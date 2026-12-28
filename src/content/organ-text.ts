@@ -139,7 +139,7 @@ const NOTES: [RegExp, string][] = [
   [/segment of liver|liver segment|(antero|postero|supero|infero)\w* segment|hepatovenous segment/, 'The liver is divided into eight segments. Each has its own branch of the portal vein, hepatic artery and bile duct, so a single segment can be removed.'],
   [/\bliver\b/, 'The liver filters blood from the gut, stores energy, breaks down toxins and makes bile.'],
   [/stomach/, 'The stomach is a muscular bag that churns food with acid and enzymes before passing it to the small intestine.'],
-  [/esophagus|oesophagus/, 'The esophagus is the muscular tube that carries food from the throat to the stomach.'],
+  [/esophagus|oesophagus|food pipe/, 'The esophagus is the muscular tube that carries food from the throat to the stomach.'],
   [/duodenum/, 'The duodenum is the first, C-shaped part of the small intestine. Bile and pancreatic juice enter here.'],
   [/jejunum/, 'The jejunum is the middle part of the small intestine, where most nutrients are absorbed.'],
   [/ileum/, 'The ileum is the last and longest part of the small intestine. It absorbs vitamin B12 and bile salts.'],

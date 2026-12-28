@@ -216,9 +216,11 @@ export async function load(rawDir) {
   let traced = { placed: [], apart: [] };
   if (scanFit && existsSync(trace)) {
     try {
-      const { loadTraced } = await import('./scan-female.mjs');
+      const { loadTraced, foodPipe } = await import('./scan-female.mjs');
       traced = loadTraced(trace, all, scanFit);
-      all = [...all, ...traced.add];
+      const pipe = foodPipe(trace, scanFit);
+      traced.pipe = Boolean(pipe);
+      all = [...all, ...traced.add, ...(pipe ? [pipe] : [])];
       if (traced.add.length) sources.push(TRACE_SOURCE);
     } catch (err) {
       console.log(`  female: ${err.message}`);
@@ -231,7 +233,7 @@ export async function load(rawDir) {
 }
 
 /** The plain-words list of what this body lacks, built from what actually got placed. */
-export function noteFor(regions, legs, { placed = [], apart: aside = [] } = {}) {
+export function noteFor(regions, legs, { placed = [], apart: aside = [], pipe = false } = {}) {
   const missing = [...(aside.includes('stomach') ? [] : ['no stomach']), 'no food pipe'];
   const apart = [];
   const has = (id) => regions?.some((r) => r.id === id && r.placed);
@@ -274,5 +276,6 @@ export function noteFor(regions, legs, { placed = [], apart: aside = [] } = {}) 
   const traced = [...placed, ...aside];
   if (traced.length) note += ` Its ${and(traced)} were traced by software from her CT scan, not checked by a medical professional.`;
   if (aside.length) note += ` The ${and(aside)} ${aside.length > 1 || /s$/.test(aside[0]) ? 'do' : 'does'} not fit among the other parts, so open ${aside.length > 1 || /s$/.test(aside[0]) ? 'them' : 'it'} under Look closer.`;
+  if (pipe) note += ' Two pieces of a food pipe could be traced as well. They have gaps, so they are shown only in the eating journey.';
   return `${note} Nothing was invented to fill the gaps.`;
 }

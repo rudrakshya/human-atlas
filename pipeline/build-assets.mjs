@@ -4,7 +4,8 @@
 //
 // `deep` is the tissue, cell and molecule level, shared by both bodies; its raw
 // files are downloaded by pipeline/fetch-deep.mjs. `journeys` rebuilds only the
-// journeys through the male body, which are otherwise built along with it.
+// journeys, which are otherwise built along with their body; add `male` or
+// `female` after it as `journeys:male` for those of one body.
 //
 // See README.md for where the raw files go.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,8 +26,8 @@ const BODIES = {
   male: { present: () => existsSync(join(RAW, 'obj')), source: male },
 };
 
-// Journeys need a food pipe and a stomach, which only the male body has.
-const JOURNEYS = { male: [eating, breathing, blood] };
+// Each body has its own version of a journey, because its parts and their names differ.
+const JOURNEYS = { male: [eating, breathing, blood], female: [] };
 
 // The female sources are optional: they are only loaded if their data is there.
 if (existsSync(join(RAW, 'hra', '3d-vh-f-united.glb'))) {
@@ -43,7 +44,7 @@ async function main() {
   }
   for (const [id, body] of Object.entries(BODIES)) {
     const whole = !wanted.length || wanted.includes(id);
-    const journeysOnly = !whole && wanted.includes('journeys') && JOURNEYS[id];
+    const journeysOnly = !whole && (wanted.includes('journeys') || wanted.includes(`journeys:${id}`)) && JOURNEYS[id];
     if (!whole && !journeysOnly) continue;
     if (!body.present()) { console.log(`${id}: raw data not found, skipped`); continue; }
     const records = await body.source.load(RAW);

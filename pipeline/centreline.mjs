@@ -255,6 +255,162 @@ export function centreline(geo, a, b, { step = 0.002, graph = surfaceGraph(geo),
   return { points, radius, length: span };
 }
 
+/**
+ * The centre line of a hollow tube: one modelled as a wall with a space down
+ * the middle, open at its ends or with its inner and outer faces as separate
+ * pieces. There the rings of `centreline` may follow one face, or turn back
+ * over a rim. So the faces are first joined wherever they lie within `wall`
+ * of each other. Then, at each distance from one end, the points of wall are
+ * averaged; where the tube forks, only those on the way to the other end.
+ * Coils that touch would be joined as well, so this is not for the bowel.
+ */
+export function shellLine(geo, { step = 0.003, wall = 0.003, rim = 0.004 } = {}) {
+  const { positions, indices } = geo;
+  const n = positions.length / 3;
+  const at = (v) => point(geo, v);
+  const near = nearby(positions, Math.max(wall, rim));
+  const graph = surfaceGraph(geo);
+  // The surface's own links, and links across the wall.
+  const start = new Uint32Array(n + 1), to = [], length = [];
+  for (let v = 0; v < n; v++) {
+    for (let e = graph.start[v]; e < graph.start[v + 1]; e++) { to.push(graph.to[e]); length.push(graph.length[e]); }
+    if (graph.piece[v] !== -1) for (const [w, d] of near(at(v), wall)) if (w !== v && graph.piece[w] !== -1) { to.push(w); length.push(d); }
+    start[v + 1] = to.length;
+  }
+  const joined = { n, start, to, length };
+  const furthest = (dist) => {
+    let best = 0, far = -1;
+    for (let v = 0; v < n; v++) if (dist[v] !== Infinity && dist[v] > far) { far = dist[v]; best = v; }
+    return best;
+  };
+  const a = furthest(surfaceDistance(joined, [indices[0]]).dist);
+  const b = furthest(surfaceDistance(joined, [a]).dist);
+  const rimOf = (v) => near(at(v), rim).map(([w]) => w).filter((w) => graph.piece[w] !== -1);
+  const { dist } = surfaceDistance(joined, rimOf(a));
+  const back = surfaceDistance(joined, rimOf(b)).dist;
+  const span = dist[b], count = Math.max(3, Math.round(span / step));
+  // The wall is taken evenly, in small patches, so that a coarse mesh or a crowded stretch does not pull the middle over.
+  const patches = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    if (tri.some((v) => dist[v] === Infinity)) continue;
+    const [p, q, r] = tri.map(at);
+    const u = q.map((v, k) => v - p[k]), w = r.map((v, k) => v - p[k]);
+    const area = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+    const cuts = Math.min(12, Math.ceil(Math.max(gap(p, q), gap(q, r), gap(r, p)) / (step * 0.6)));
+    const way = tri.map((v) => dist[v]), whole = tri.map((v) => dist[v] + back[v]);
+    for (let x = 0; x < cuts; x++) for (let y = 0; y + x < cuts; y++) for (const up of x + y + 1 < cuts ? [1 / 3, 2 / 3] : [1 / 3]) {
+      const b = (x + up) / cuts, c = (y + up) / cuts, a = 1 - b - c;
+      const mix = (l) => l[0] * a + l[1] * b + l[2] * c;
+      patches.push({ at: [0, 1, 2].map((k) => p[k] * a + q[k] * b + r[k] * c), area: area / cuts ** 2, rung: Math.min(count, Math.floor((mix(way) / span) * count)), whole: mix(whole), end: Math.min(mix(way), mix(tri.map((v) => back[v]))) });
+    }
+  }
+  const measure = (detour) => {
+    const rings = Array.from({ length: count + 1 }, () => []);
+    for (const patch of patches) if (patch.whole <= span + detour(patch)) rings[patch.rung].push(patch);
+    const points = [], radius = [];
+    for (const ring of rings) {
+      const total = ring.reduce((sum, patch) => sum + patch.area, 0);
+      if (!total) continue;
+      const c = [0, 1, 2].map((k) => ring.reduce((sum, patch) => sum + patch.at[k] * patch.area, 0) / total);
+      points.push(c);
+      radius.push(ring.reduce((sum, patch) => sum + gap(patch.at, c) * patch.area, 0) / total);
+    }
+    return { points, radius };
+  };
+  // A point on a branch that leads nowhere is out of the way: the trip from end to end by way of it is longer.
+  // Going round the tube costs next to nothing over its length, but near an end it costs up to half the girth.
+  const wide = measure(() => Infinity).radius.sort((x, y) => x - y);
+  const wider = wide[wide.length >> 1];
+  return { ...smooth(measure(({ end }) => (end < 6 * wider ? Math.PI * wider : 1.5 * wider)), 4), length: span };
+}
+
+/** Finds the points of a list within a distance of a place, as [number, distance]. `reach` is the furthest that will be asked for. */
+function nearby(positions, reach) {
+  const boxes = new Map();
+  const key = (i, j, k) => `${i},${j},${k}`;
+  const cell = (v) => Math.floor(v / reach);
+  for (let i = 0; i < positions.length; i += 3) {
+    const id = key(cell(positions[i]), cell(positions[i + 1]), cell(positions[i + 2]));
+    const box = boxes.get(id);
+    if (box) box.push(i / 3); else boxes.set(id, [i / 3]);
+  }
+  return (p, within) => {
+    const out = [];
+    const [ci, cj, ck] = p.map(cell);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (let k = ck - 1; k <= ck + 1; k++) {
+      for (const v of boxes.get(key(i, j, k)) ?? []) {
+        const d = Math.hypot(positions[v * 3] - p[0], positions[v * 3 + 1] - p[1], positions[v * 3 + 2] - p[2]);
+        if (d <= within) out.push([v, d]);
+      }
+    }
+    return out;
+  };
+}
+
+const WAYS = [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => [-1, 0, 1].map((k) => [i, j, k])))
+  .filter((d) => d.some(Boolean)).map((d) => d.map((v) => v / Math.hypot(...d)));
+
+/**
+ * Tests whether a place is in the space that some surfaces enclose, for parts
+ * that are walls and not solids. It looks out in 26 directions and gives the
+ * share of them in which a wall is met within `reach`.
+ */
+export function wallsRound(geos, reach = 0.04) {
+  // Each triangle as a corner, two edges and how far it extends, in one flat list.
+  const list = [].concat(geos);
+  const flat = new Float64Array(list.reduce((sum, g) => sum + g.indices.length / 3, 0) * 10);
+  let n = 0;
+  for (const { positions: p, indices } of list) {
+    for (let i = 0; i < indices.length; i += 3, n += 10) {
+      const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+      for (let k = 0; k < 3; k++) { flat[n + k] = p[a + k]; flat[n + 3 + k] = p[b + k] - p[a + k]; flat[n + 6 + k] = p[c + k] - p[a + k]; }
+      flat[n + 9] = (reach + Math.max(Math.hypot(flat[n + 3], flat[n + 4], flat[n + 5]), Math.hypot(flat[n + 6], flat[n + 7], flat[n + 8]))) ** 2;
+    }
+  }
+  return (x, y, z) => {
+    const met = new Array(WAYS.length).fill(false);
+    let count = 0;
+    for (let i = 0; i < n && count < WAYS.length; i += 10) {
+      const sx = x - flat[i], sy = y - flat[i + 1], sz = z - flat[i + 2];
+      // Only the triangles within reach can be met.
+      if (sx * sx + sy * sy + sz * sz > flat[i + 9]) continue;
+      const ux = flat[i + 3], uy = flat[i + 4], uz = flat[i + 5], vx = flat[i + 6], vy = flat[i + 7], vz = flat[i + 8];
+      const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux;
+      for (let w = 0; w < WAYS.length; w++) {
+        if (met[w]) continue;
+        const [dx, dy, dz] = WAYS[w];
+        const hx = dy * vz - dz * vy, hy = dz * vx - dx * vz, hz = dx * vy - dy * vx;
+        const det = ux * hx + uy * hy + uz * hz;
+        if (Math.abs(det) < 1e-16) continue;
+        const u = (sx * hx + sy * hy + sz * hz) / det;
+        if (u < 0 || u > 1) continue;
+        const v = (dx * qx + dy * qy + dz * qz) / det;
+        if (v < 0 || u + v > 1) continue;
+        const t = (vx * qx + vy * qy + vz * qz) / det;
+        if (t > 0 && t < reach) { met[w] = true; count++; }
+      }
+    }
+    return count / WAYS.length;
+  };
+}
+
+/** The largest separate piece of a surface: of a tube with an inner and an outer face, the outer one. */
+export function outerPiece(geo, graph = surfaceGraph(geo)) {
+  if (graph.pieces < 2) return geo;
+  const reach = new Float64Array(graph.pieces);
+  const { positions: p, indices } = geo;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [point(geo, indices[i]), point(geo, indices[i + 1]), point(geo, indices[i + 2])];
+    const u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]);
+    reach[graph.piece[indices[i]]] += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]);
+  }
+  const best = reach.indexOf(Math.max(...reach));
+  const kept = [];
+  for (let i = 0; i < indices.length; i += 3) if (graph.piece[indices[i]] === best) kept.push(indices[i], indices[i + 1], indices[i + 2]);
+  return { positions: p, indices: new Uint32Array(kept) };
+}
+
 /** Evens out a line: each point moves toward the average of its neighbours, ends held. */
 export function smooth(line, rounds = 2) {
   let { points, radius } = line;

@@ -9,16 +9,25 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { insideTester } from './align.mjs';
-import { centreline, lengthOf, nearestVertex, resample, smooth, splice, surfaceGraph, tubeEnds } from './centreline.mjs';
+import { centreline, lengthOf, nearestVertex, outerPiece, resample, shellLine, smooth, splice, surfaceGraph, tubeEnds, wallsRound } from './centreline.mjs';
 import { mergeGeometries, simplify, writeGlb } from './lib/mesh.mjs';
 import { SOURCES } from './journeys/sources.mjs';
 
 // ---------- what a definition is written with ----------
 
-/** A part that is a tube: travelled from one end to the other. A part in several pieces is put in order. */
+/**
+ * A part that is a tube: travelled from one end to the other. A part in several pieces is put in order.
+ * `shell: true` is for one modelled as a hollow wall; `outer: true` keeps only the outer face of one that has two.
+ * `enterAt` and `leaveAt` are for a vessel joined part-way along: the line starts or stops where it passes nearest that place.
+ */
 export const tube = (name, options = {}) => ({ kind: 'tube', name, id: options.id ?? name, ...options });
 /** A part that is a bag or a chamber: entered and left wherever its neighbours on the route touch it. */
 export const bag = (name, options = {}) => ({ kind: 'bag', name, id: options.id ?? name, ...options });
+/**
+ * A hollow room with walls, such as a room of a heart modelled as its muscle. The line goes through the given places,
+ * and counts as measured only if walls lie all round it. `walls` names the other parts that close the room.
+ */
+export const room = (name, places, options = {}) => ({ kind: 'room', name, id: options.id ?? name, places, ...options });
 /** A stretch with no part to measure: a line through the given places. It is shown dotted, as not from the data. */
 export const via = (id, places, options = {}) => ({ kind: 'via', id, places, dotted: true, ...options });
 /** A place the route starts or ends near. It adds nothing to the line; it only settles which way round a tube is taken. */
@@ -119,7 +128,12 @@ function closestPair(geosA, geosB) {
 }
 
 /** Every separate piece of a tube-shaped part, each with its two ends. */
-function piecesOf(record) {
+function piecesOf(record, def) {
+  if (def.shell) {
+    const line = shellLine(mergeGeometries(record.geos));
+    return [{ line, at: [line.points[0], line.points[line.points.length - 1]] }];
+  }
+  if (def.outer) return piecesOf({ geos: [outerPiece(mergeGeometries(record.geos))] }, {});
   const out = [];
   for (const geo of record.geos) {
     const graph = surfaceGraph(geo);
@@ -156,7 +170,7 @@ export function orderRoute(legs) {
       }
       return best;
     };
-    if (leg.kind === 'via' || leg.kind === 'near') {
+    if (leg.kind === 'via' || leg.kind === 'near' || leg.kind === 'room') {
       const first = enter({ point: leg.points[0] });
       ways = [{ cost: first.cost, leave: { point: leg.points[leg.points.length - 1] }, trail: [...first.way.trail, { leg }] }];
     } else if (leg.kind === 'bag') {
@@ -215,23 +229,31 @@ const SPACING = 0.003;
 /** Two points of a route further apart than this are a jump from one piece to the next. */
 const JUMP = SPACING * 1.6;
 
+/** The share of directions in which a wall must be met for a place to count as inside a hollow part. */
+const ROUND = 0.7;
+
 /** The line through one leg, once the order of the route is known. */
 function lineThrough(stop, before, after) {
   const { leg } = stop;
-  if (leg.kind === 'via') {
+  if (leg.kind === 'via' || leg.kind === 'room') {
     const straight = { points: leg.points.map((p) => [...p]), radius: leg.points.map(() => leg.radius ?? 0.004) };
     return leg.points.length > 2 ? smooth(resample(straight, SPACING), 8) : resample(straight, SPACING);
   }
   if (leg.kind === 'tube') {
     let line = { points: [], radius: [] }, widest = 0;
     for (const { piece, out } of stop.order) {
-      const from = piece.ends[1 - out], to = piece.ends[out];
-      const part = centreline(piece.geo, from, to, { step: STEP, graph: piece.graph });
+      const part = piece.line
+        ? (out ? piece.line : { points: [...piece.line.points].reverse(), radius: [...piece.line.radius].reverse() })
+        : centreline(piece.geo, piece.ends[1 - out], piece.ends[out], { step: STEP, graph: piece.graph });
       const joined = splice(line, resample(smooth(part, 2), SPACING));
       if (line.points.length) widest = Math.max(widest, joined.gap);
       line = { points: joined.points, radius: joined.radius };
     }
-    return { ...line, widest };
+    // A vessel joined part-way along is followed only from, or only to, the place where it is joined.
+    const passes = (place) => line.points.reduce((best, p, i) => (dist(p, place) < dist(line.points[best], place) ? i : best), 0);
+    const first = leg.enterPoint ? passes(leg.enterPoint) : 0, last = leg.leavePoint ? passes(leg.leavePoint) : line.points.length - 1;
+    if (last <= first) throw new Error(`${leg.name} would be left before it is entered`);
+    return { points: line.points.slice(first, last + 1), radius: line.radius.slice(first, last + 1), widest };
   }
   // A bag is entered and left at the points nearest its neighbours on the route.
   const geo = leg.geos[0];
@@ -260,10 +282,17 @@ export function buildRoute(find, legDefs, report = () => {}) {
     const place = (p) => (Array.isArray(p) ? p : placeOf(find, p));
     if (def.kind === 'via' || def.kind === 'near') return { ...def, points: def.places.map(place), parts: [] };
     const record = find(def.name)[0];
+    if (def.kind === 'room') {
+      return { ...def, record, points: def.places.map(place), parts: [record.id], round: true };
+    }
     if (def.kind === 'bag') {
       return { ...def, record, geos: [mergeGeometries(record.geos)], parts: [record.id], fromPoint: def.from ? place(def.from) : null, toPoint: def.to ? place(def.to) : null };
     }
-    return { ...def, record, pieces: piecesOf(record), parts: [record.id] };
+    return {
+      ...def, record, pieces: piecesOf(record, def), parts: [record.id],
+      enterPoint: def.enterAt ? place(def.enterAt) : null, leavePoint: def.leaveAt ? place(def.leaveAt) : null,
+      round: Boolean(def.shell),
+    };
   });
   const trail = orderRoute(legs);
 
@@ -271,14 +300,18 @@ export function buildRoute(find, legDefs, report = () => {}) {
   const edge = (stop, last) => {
     if (!stop) return null;
     const { leg } = stop;
-    if (leg.kind === 'via' || leg.kind === 'near') return { point: leg.points[last ? leg.points.length - 1 : 0] };
+    if (leg.kind === 'via' || leg.kind === 'near' || leg.kind === 'room') return { point: leg.points[last ? leg.points.length - 1 : 0] };
     if (leg.kind === 'bag') return { surface: leg.geos };
     const end = stop.order[last ? stop.order.length - 1 : 0];
     return { point: end.piece.at[last ? end.out : 1 - end.out] };
   };
 
+  // Hollow parts that touch close each other's open ends, so all of a route's walls are looked at together.
+  const hollow = legs.filter((l) => l.round).flatMap((l) => find.all([l.name, l.walls ?? []]));
+  const round = hollow.length ? wallsRound([...new Set(hollow)].flatMap((r) => r.geos)) : null;
+
   let route = { points: [], radius: [] };
-  const out = [], dotted = [], inside = [];
+  const out = [], dotted = [], inside = round ? [(x, y, z) => round(x, y, z) >= ROUND] : [];
   trail.forEach((stop, i) => {
     const { leg } = stop;
     if (leg.kind === 'near') return;
@@ -287,8 +320,9 @@ export function buildRoute(find, legDefs, report = () => {}) {
     // How much of the line lies inside the part it is meant to run through.
     let within = 1;
     if (leg.kind !== 'via') {
-      const tests = leg.record.geos.map((g) => insideTester(g, 0.004));
-      inside.push(...tests);
+      // Inside a solid; or, for a part modelled as a wall, in the space it encloses.
+      const tests = leg.round ? inside.slice(0, 1) : leg.record.geos.map((g) => insideTester(g, 0.004));
+      if (!leg.round) inside.push(...tests);
       within = line.points.filter(([x, y, z]) => tests.some((t) => t(x, y, z))).length / line.points.length;
     }
     let use = line, failed = false;

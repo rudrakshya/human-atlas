@@ -2,8 +2,8 @@
 // route's pieces are put in, and the text of each journey.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { centreline, lengthOf, nearestVertex, surfaceGraph, tubeEnds } from '../centreline.mjs';
-import { buildRoute, check, finder, tube, via } from '../journeys.mjs';
+import { centreline, lengthOf, nearestVertex, outerPiece, shellLine, surfaceGraph, tubeEnds, wallsRound } from '../centreline.mjs';
+import { buildRoute, check, finder, near, room, tube, via } from '../journeys.mjs';
 import { MOLECULES, PLATES } from '../deep.mjs';
 import eating from '../journeys/eating.mjs';
 import breathing from '../journeys/breathing.mjs';
@@ -200,6 +200,62 @@ test('the pieces of a tube are put in order, each the right way round', () => {
     const gapAt = (route.points[from][0] + route.points[to][0]) / 2;
     assert.ok([mm(50), mm(110)].some((x) => Math.abs(gapAt - x) < mm(3)), `dotted at ${(gapAt * 1000).toFixed(0)} mm`);
   }
+});
+
+/** A hollow tube with open ends round a line: a wall 3 mm thick with nothing down the middle. */
+function pipeRound(paths, radius, cell = mm(1.9)) {
+  const all = [].concat(...paths);
+  const min = [0, 1, 2].map((k) => Math.min(...all.map((p) => p[k])) - radius - cell * 3);
+  const max = [0, 1, 2].map((k) => Math.max(...all.map((p) => p[k])) + radius + cell * 3);
+  // Cut flat at x = 0 and past the far end, so that both ends are open.
+  const [low, high] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];
+  return surfaceOf((x, y, z) => {
+    const away = Math.min(...paths.map((path) => awayFrom(path, [x, y, z])));
+    return Math.max(Math.abs(away - radius) - mm(1.5), low - x, x - high);
+  }, min, max, cell);
+}
+
+test('the line runs down the space in a hollow, open tube, round a bend and past a dead-end branch', () => {
+  const axis = Array.from({ length: 25 }, (_, i) => [mm(4) * i, mm(22) * Math.sin((i / 24) * Math.PI), 0]);
+  const geo = pipeRound([axis], mm(7));
+  const plain = shellLine(geo);
+  assert.ok(strayOf(axis, plain, mm(7)).body < 1.5, 'strays from the middle');
+  assert.ok(lengthOf(plain.points) > lengthOf(axis) * 0.93, 'stops short');
+  // The middle is empty, so it is not inside the part as a solid, but there is wall all round it.
+  const round = wallsRound(geo);
+  assert.ok(plain.points.slice(3, -3).every((p) => round(...p) >= 0.8));
+  assert.ok(round(mm(48), mm(60), 0) < 0.3);
+
+  const straight = [[0, 0, 0], [mm(100), 0, 0]];
+  const forked = shellLine(pipeRound([straight, [[mm(50), 0, 0], [mm(50), mm(30), 0]]], mm(6)));
+  const pulled = strayOf(straight, forked, mm(6)).body;
+  assert.ok(pulled < 5, `is pulled ${pulled.toFixed(1)} mm into the branch`);
+});
+
+test('of a tube with an inner and an outer face, the outer one is kept', () => {
+  const axis = [[0, 0, 0], [mm(60), 0, 0]];
+  const outer = tubeRound([axis], mm(9)), inner = tubeRound([axis], mm(7));
+  const both = { positions: new Float32Array([...inner.positions, ...outer.positions]), indices: new Uint32Array([...inner.indices, ...outer.indices.map((v) => v + inner.positions.length / 3)]) };
+  assert.equal(outerPiece(both).indices.length, outer.indices.length);
+  const line = shellLine(both);
+  assert.ok(strayOf(axis, line, mm(9)).body < 0.7);
+});
+
+test('a hollow vessel is joined part-way along, and a hollow room is measured only if walls lie round the line', () => {
+  const main = { id: 'm', name: 'Main', geos: [pipeRound([[[0, 0, 0], [mm(100), 0, 0]]], mm(6))] };
+  // A ball with a hollow middle, 2 mm of wall.
+  const ball = { id: 'b', name: 'Ball', geos: [surfaceOf((x, y, z) => Math.abs(Math.hypot(x - mm(120), y, z) - mm(20)) - mm(1), [mm(96), mm(-24), mm(-24)], [mm(144), mm(24), mm(24)], mm(1.6))] };
+  const find = finder([main, ball]);
+  const join = [mm(40), mm(10), 0];
+  const route = buildRoute(find, [near(join), tube('Main', { shell: true, enterAt: join }), room('Ball', [[mm(108), 0, 0], [mm(130), 0, 0]])]);
+  const [first, last] = [route.points[route.legs[0].from], route.points[route.legs[0].to]];
+  assert.ok(Math.abs(first[0] - mm(40)) < mm(3), `joins at ${(first[0] * 1000).toFixed(0)} mm`);
+  assert.ok(last[0] > mm(94));
+  const inBall = route.legs.find((l) => l.id === 'Ball');
+  assert.ok(route.dotted.every(([a, b]) => b <= inBall.from || a >= inBall.to), 'the room is shown dotted');
+  // The same line beside the ball has no walls round it.
+  const beside = buildRoute(find, [room('Ball', [[mm(108), mm(60), 0], [mm(130), mm(60), 0]])]);
+  assert.deepEqual(beside.dotted, [[0, beside.points.length - 1]]);
 });
 
 for (const def of JOURNEYS) {

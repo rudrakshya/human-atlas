@@ -27,7 +27,7 @@ const BODIES = ['male', 'female'];
 // Systems drawn on arrival. Muscles and connective tissue cover everything
 // else, so they wait until asked for.
 const OPEN_AT_START = ['skeletal', 'cardiovascular', 'nervous', 'respiratory', 'digestive', 'urinary', 'reproductive', 'endocrine', 'lymphatic', 'sensory', 'integumentary'];
-/** Journeys need a food pipe and a stomach, which only this body has. */
+/** Every journey can be followed on this body. One that another body has no version of plays here. */
 const JOURNEY_BODY = 'male';
 
 /** A phone held sideways: panels stand beside the model. The same rule is in style.css. */
@@ -169,7 +169,7 @@ function insideEntries(item: DeepItem): Entry[] {
 }
 
 /** One thing the search box can find. */
-interface Entry { key: string; part?: PartInfo; organ?: OrganInfo; deep?: DeepItem; /** A cell type, organelle or chain inside `deep`. */ inside?: DeepPart; name?: string; journey?: JourneyInfo }
+interface Entry { key: string; part?: PartInfo; organ?: OrganInfo; deep?: DeepItem; /** A cell type, organelle or chain inside `deep`. */ inside?: DeepPart; name?: string; journey?: Trip }
 
 function say(text: string, error = false) {
   statusEl.textContent = text;
@@ -204,8 +204,15 @@ function manifestOf(body: string): Promise<Manifest> {
   return p;
 }
 
-/** The journeys there are to follow. They all play on one body, whichever is open. */
-const journeyList: Promise<JourneyInfo[]> = manifestOf(JOURNEY_BODY).then((m) => m.journeys ?? [], () => []);
+/** A journey, and the body it plays on. */
+type Trip = JourneyInfo & { body: string };
+
+/** The journeys there are to follow from a body: its own version of each, or where it has none, the one on `JOURNEY_BODY`. */
+async function journeysFrom(body: string): Promise<Trip[]> {
+  const of = (id: string) => manifestOf(id).then((m) => (m.journeys ?? []).map((j) => ({ ...j, body: id })), () => []);
+  const [own, all] = await Promise.all([of(body), of(JOURNEY_BODY)]);
+  return all.length ? all.map((j) => own.find((o) => o.id === j.id) ?? j) : own;
+}
 
 /** The catalogue of tissues, cells and molecules. Empty if that level has not been built. */
 const catalogue: Promise<DeepItem[]> = getJson<{ items: DeepItem[] }>(`${ROOT}deep/index.json`).then((c) => c.items, () => []);
@@ -228,10 +235,10 @@ function start() {
   let organ: OrganInfo | null = null;
   let deep: DeepItem | null = null;
   let items: DeepItem[] = [];
-  let journeys: JourneyInfo[] = [];
-  let journey: JourneyInfo | null = null;
+  let journeys: Trip[] = [];
+  let journey: Trip | null = null;
   /** The journey step to go back to from a closer view that was opened from it. */
-  let resume: { journey: JourneyInfo; step: number } | null = null;
+  let resume: { journey: Trip; step: number } | null = null;
   /** Goes up whenever what is being opened changes, so a slow load cannot land late. */
   let turn = 0;
   /** The turn on which the whole body was last put on show. */
@@ -249,7 +256,7 @@ function start() {
     say(`Loading the ${id} body…`);
     let manifest: Manifest;
     try {
-      [manifest, items, journeys] = await Promise.all([manifestOf(id), catalogue, journeyList]);
+      [manifest, items, journeys] = await Promise.all([manifestOf(id), catalogue, journeysFrom(id)]);
     } catch {
       if (mine !== turn) return;
       say(id === 'male'
@@ -267,6 +274,9 @@ function start() {
     organ = null;
     deep = null;
     journey = null;
+    // A closer view opened from a journey leads back to that journey on this body.
+    const back = resume && route?.deep && journeys.find((j) => j.id === resume!.journey.id);
+    resume = back ? { journey: back, step: resume!.step } : null;
     const body: Body = {
       id,
       manifest,
@@ -381,9 +391,10 @@ function start() {
   for (const b of switchButtons) {
     b.addEventListener('click', () => {
       if (b.dataset.body === cur?.id) return;
-      // Tissues, cells and molecules are shared by both bodies, so one of those stays open.
+      // Tissues, cells and molecules are shared by both bodies, so one of those stays open. A journey goes on at the same step.
       const body = b.dataset.body!;
-      void openBody(body, deep ? { body, organ: null, deep: { kind: deep.kind, id: deep.id }, part: null } : null);
+      const stays = { body, organ: null, deep: null, part: null };
+      void openBody(body, deep ? { ...stays, deep: { kind: deep.kind, id: deep.id } } : journey ? { ...stays, journey: { id: journey.id, step: player.index } } : null);
     });
   }
 
@@ -654,12 +665,13 @@ function start() {
   // ---------- journeys ----------
 
   const journeyFiles = new Map<string, Promise<JourneyData>>();
-  function journeyData(j: JourneyInfo): Promise<JourneyData> {
-    let p = journeyFiles.get(j.id);
+  function journeyData(j: Trip): Promise<JourneyData> {
+    const key = `${j.body}/${j.data}`;
+    let p = journeyFiles.get(key);
     if (!p) {
-      p = getJson<JourneyData>(`${ROOT}${JOURNEY_BODY}/${j.data}`);
-      p.catch(() => journeyFiles.delete(j.id));
-      journeyFiles.set(j.id, p);
+      p = getJson<JourneyData>(ROOT + key);
+      p.catch(() => journeyFiles.delete(key));
+      journeyFiles.set(key, p);
     }
     return p;
   }
@@ -684,15 +696,15 @@ function start() {
   });
 
   /** Starts a journey, or moves to one of its steps. From another body, the atlas changes body first. */
-  async function openJourney(j: JourneyInfo, step = 0) {
+  async function openJourney(j: Trip, step = 0) {
     if (!cur) return;
-    if (cur.id !== JOURNEY_BODY) {
+    if (cur.id !== j.body) {
       const from = cur.id;
-      await openBody(JOURNEY_BODY, { body: JOURNEY_BODY, organ: null, deep: null, part: null, journey: { id: j.id, step } });
-      if (journey === j) {
+      await openBody(j.body, { body: j.body, organ: null, deep: null, part: null, journey: { id: j.id, step } });
+      if (journey?.id === j.id) {
         const note = $('journey-note');
         // Why the other body cannot play it is said where that has been checked.
-        note.textContent = `Journeys play on the ${JOURNEY_BODY} body, so the atlas has switched to it from the ${from} one.${j.lacks ? ` ${j.lacks}` : ''}`;
+        note.textContent = `This journey plays on the ${j.body} body, so the atlas has switched to it from the ${from} one.${j.lacks ? ` ${j.lacks}` : ''}`;
         note.hidden = false;
       }
       return;
@@ -1468,7 +1480,7 @@ function start() {
     $('credit-traced').hidden = !m.parts.some((p) => p.ref?.includes('TotalSegmentator'));
   }, () => {});
   void catalogue.then((list) => { $('credit-deep').hidden = list.length === 0; });
-  void journeyList.then((list) => { $('credit-journeys').hidden = list.length === 0; });
+  void journeysFrom(JOURNEY_BODY).then((list) => { $('credit-journeys').hidden = list.length === 0; });
 
   syncInsets();
   const first = readRoute();
